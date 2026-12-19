@@ -135,6 +135,15 @@ pub struct Registration {
     pub rotation: u16,
     pub evidence: String,
 }
+
+// Nominal half-spans use the same nearest device coordinate in PDF and HPGL.
+// Flooring a PDF-derived 161.899999… mm span loses a whole step at each edge.
+// Calibrated and measured limits are already in device units and stay exact.
+pub fn nominal_limits([width, height]: [f64; 2]) -> [i32; 4] {
+    let [x, y] = [width, height].map(|mm| (mm * 20.).round() as i32);
+    [-x, -y, x, y]
+}
+
 impl Registration {
     pub fn for_media(media: &Value) -> Result<Self> {
         let requested: Option<u16> = media
@@ -235,20 +244,126 @@ impl Registration {
         } else {
             (rh, rw)
         };
-        Ok(Self { sheet_size_mm:size,sheet_to_device_units:matrix,
-            limits:[-(dx*20.).floor() as i32,-(dy*20.).floor() as i32,(dx*20.).floor() as i32,(dy*20.).floor() as i32],
-            rotation,evidence:"Nominal page registration using HP7585 margins; loaded drawing limits are checked again at Plot".into() })
+        Ok(Self {
+            sheet_size_mm: size,
+            sheet_to_device_units: matrix,
+            limits: nominal_limits([dx, dy]),
+            rotation,
+            evidence: "Nominal page registration using HP7585 margins; loaded drawing limits are checked again at Plot".into(),
+        })
     }
     pub fn point(&self, sheet_mm: [f64; 2]) -> [f64; 2] {
         let [a, b, c, d, e, f] = self.sheet_to_device_units;
         let [x, y] = sheet_mm;
         [a * x + c * y + e, b * x + d * y + f]
     }
+
+    /// Map the device window back through this sheet's registration, preserving
+    /// the device origin and any tighter printable margins in the document.
+    pub fn printable_rect(&self, [x, y, w, h]: [f64; 4], limits: [i32; 4]) -> Result<[f64; 4]> {
+        let [x0, y0, x1, y1] = limits.map(f64::from);
+        ensure!(x0 < x1 && y0 < y1, "No common drawing area on this loading");
+        let [a, b, c, d, e, f] = self.sheet_to_device_units;
+        let det = a * d - b * c;
+        let sheet = |u: f64, v: f64| {
+            [
+                (d * (u - e) - c * (v - f)) / det,
+                (a * (v - f) - b * (u - e)) / det,
+            ]
+        };
+        // A validated quarter-turn takes opposite corners to opposite corners.
+        let [u, v] = sheet(x0, y0);
+        let [s, t] = sheet(x1, y1);
+        let left = x.max(u.min(s));
+        let top = y.max(v.min(t));
+        let right = (x + w).min(u.max(s));
+        let bottom = (y + h).min(v.max(t));
+        ensure!(
+            left < right && top < bottom,
+            "The drawable window misses the selected printable area. Check paper loading"
+        );
+        Ok([left, top, right - left, bottom - top])
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn observation(limits: [i32; 4]) -> crate::layout::Observation {
+        crate::layout::Observation {
+            identity: "7585B".into(),
+            observed_at: "2026-12-01T12:00:00Z".into(),
+            units_per_mm: 40.,
+            limits,
+        }
+    }
+
+    #[test]
+    fn nominal_registration_rounds_pdf_dimensions_only_once() -> Result<()> {
+        for (size, expected) in [
+            ([215.89999999999998, 279.4], [3238, 4988]),
+            ([297.0000023735894, 419.9999881320529], [7320, 5424]),
+            ([279.4, 431.8], [7539, 5072]),
+        ] {
+            let registration = Registration::for_media(&review_profile(size)?)?;
+            let [x, y] = expected;
+            assert_eq!(registration.limits, [-x, -y, x, y]);
+            let smaller = observation([-x + 1, -y, x, y - 1]);
+            assert_eq!(smaller.registered_limits(&registration)?, smaller.limits);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn loaded_rect_keeps_asymmetric_device_origin_in_all_four_loadings() -> Result<()> {
+        let source = profile([431.8, 279.4])?;
+        let observed = observation([-3200, -2000, 4000, 3600]);
+        for angle in [0, 90, 180, 270] {
+            let media = orient_profile(&source, angle)?;
+            let r = Registration::for_media(&media)?;
+            let rect = serde_json::from_value(media["printable_rect_mm"].clone())?;
+            let [x, y, w, h] = r.printable_rect(rect, observed.registered_limits(&r)?)?;
+            let center = r.point([x + w / 2., y + h / 2.]);
+            assert!((center[0] - 400.).abs() < 1e-8 && (center[1] - 800.).abs() < 1e-8);
+            let [width, height] = if angle % 180 == 0 {
+                [180., 140.]
+            } else {
+                [140., 180.]
+            };
+            assert!((w - width).abs() < 1e-8 && (h - height).abs() < 1e-8);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn measured_fit_intersects_both_profile_and_document_margins() -> Result<()> {
+        let media = review_profile([279.4, 431.8])?;
+        let r = Registration::for_media(&media)?;
+        let rect = serde_json::from_value(media["printable_rect_mm"].clone())?;
+        let mut loaded = observation([-7541, -5014, 7542, 5014]);
+        let limits = loaded.registered_limits(&r)?;
+        assert_eq!(limits, [-7539, -5014, 7539, 5014]);
+        for (actual, expected) in r
+            .printable_rect(rect, limits)?
+            .into_iter()
+            .zip([16.25, 39.425, 250.7, 376.95])
+        {
+            assert!((actual - expected).abs() < 1e-8);
+        }
+        let custom = [25., 45., 230., 330.];
+        assert_eq!(r.printable_rect(custom, limits)?, custom);
+        assert!(r.printable_rect([0., 0., 10., 10.], limits).is_err());
+        let outside = observation([8000, -5014, 9200, 5014]);
+        assert!(
+            r.printable_rect(rect, outside.registered_limits(&r)?)
+                .is_err()
+        );
+        loaded.units_per_mm = 20.;
+        assert!(loaded.registered_limits(&r).is_err());
+        Ok(())
+    }
+
     #[test]
     fn page_origin_and_measured_tabloid_ruler_survive_registration() {
         let r = Registration::for_media(&profile([431.8, 279.4]).unwrap()).unwrap();

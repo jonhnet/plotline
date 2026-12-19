@@ -173,30 +173,46 @@ conversion to HPGL Studio. The service boundary and the two flows are documented
 in [Printing workflows](../docs/printing-workflows.md). Existing drafts and older
 automatic-intake receipts remain available.
 
-Paper dimensions and offsets default to **decimal inches**; page/sheet sizes
-are shown to a tenth. A paper-unit toggle remembers inches or millimeters in
-this browser. Pen diameters and hatch spacing remain in millimeters. The API
-continues to use millimeters, and display-unit changes preserve exact placement
-values rather than rounding the saved geometry.
+Paper dimensions and offsets default to **decimal inches**. A paper-unit toggle
+remembers inches or millimeters in this browser. Pen diameters and the paper API
+use millimeters. Scale and offset fields show compact decimals and accept short
+entries. Recipes retain the full fitted values across display-unit changes.
 
 **Turn sheet ↻** turns the sheet and its margins while preserving artwork
 rotation, scale and offsets. **Paper loading** independently chooses the edge
 across the platen and identifies the wide-margin edge. Loadings narrower than
 11 inches or wider than 36 inches are disabled; Letter defaults to 11×8.5 inches
 with its 11-inch edge across. End-for-end choices also allow the wide margin on
-the opposite side. **Fit page inside printable area** remains an explicit action.
+the opposite side.
 Paper changes invalidate the pen preview and participate in Save, Undo and Revert.
 Existing recipes keep their paper snapshots; unsupported old loading choices get
 a message before preparing a new plot. A different feed/platen arrangement uses
 nominal registration instead of reusing the old loading's measured device limits.
 
+**Fit to paper** scales and centers the whole rotated PDF page within the
+printable area, using the profile's existing content inset. **Center page**
+keeps the current scale, even if parts of the page will fall outside that area.
+The floating preview **Fit** control only resets the view.
+
+On a controller, **Measure loaded paper first** defaults on. Each placement
+button requests a fresh HP7585 drawing window, maps it to sheet coordinates
+and uses its intersection with the selected printable area and registration
+limits. The reading cannot identify the sheet edges. Choose the matching sheet
+and loading before fitting. The recipe keeps the selected media and the resulting
+placement. If the plotter is busy or unavailable, placement stays unchanged.
+Uncheck the option to work from the selected profile alone. Preview-only
+servers always use that profile. **Plot** checks the loaded limits again,
+including the final pen footprints.
+
 `node controller/scripts/pdf-paper-smoke.mjs` checks paper and loading changes,
 four HPGL registration directions, output clipping, Letter/E platen constraints,
-recipe persistence and narrow layouts in isolated state. Set
+recipe persistence and narrow layouts in isolated state.
+`node controller/scripts/pdf-loaded-paper-smoke.mjs` checks measured placement,
+unavailable and late replies, and the full Plot flow on a fake transport. Set
 `PLOTLINE_BROWSER=firefox` to check Firefox. No physical plot is started.
 
 Page placement starts at scale 1, rotation 0 and top-left offset (0,0), unless an
-uploaded intent specifies otherwise. **Scale × received PDF** explicitly means
+uploaded intent specifies otherwise. **PDF scale ×** means
 an additional scale relative to the PDF's actual received page. The panel shows
 received, placed, sheet and printable dimensions. If retained IPP captures match
 the exact PDF hash, the document endpoint returns their requested paper sizes as
@@ -207,10 +223,9 @@ silently resize a document. For Jon's Inkscape pattern, the ticket requested
 0.158326 content transform; a further 0.9 scale is about 0.143 overall. Source CropBox, Rotate and UserUnit are
 normalized by MuPDF. The selected source page and target sheet are displayed
 separately; blue dashes show the printable rectangle. Conversion clips finite pen
-footprints to both source page and target printable area. **Fit page** is an
-explicit edit; changing paper alone does not shrink or center the drawing. The
-UI converts one selected page per revision; the API accepts multiple selected
-pages and all original pages remain available.
+footprints to both source page and target printable area. Changing paper alone
+preserves scale and placement. The UI converts one selected page per revision.
+The API accepts multiple selected pages and all original pages remain available.
 
 The paired pen display shows immutable source inks above the recorded carousel.
 Ordinary PDFs start with known loaded pens; automatic mapping chooses perceptually
@@ -1143,10 +1158,14 @@ was copied from the uniform 100-query replacement-dongle capture in
 `controller/state/diagnostics/2026-10-29/dongle-2-usbmon.json`; its timestamp is
 the capture file's completion time. On 2026-10-30, it was explicitly refreshed
 from the three matching queries of the confirmed 11×17 sheet described above.
-Clicking **Check plotter & paper** or **Plot** refreshes this observation;
-ordinary status polling does not. `POST /api/plotter/check-paper` requires the
-usual write header and accepts `{}` or `{job_id, setup}` for an exact drawing-fit
-check. It creates no plot ticket and sends only identity/paper queries.
+Explicit paper checks, measured placement in PDF Studio and **Plot** refresh
+this observation. Ordinary status polling leaves it unchanged.
+`POST /api/plotter/check-paper` requires the usual write header. Send `{}` for
+the observation, `{job_id, setup}` for an exact drawing-fit check, or
+`{target_media}` for the observation and the intersected `printable_rect_mm`
+in top-left sheet coordinates before the content inset. The endpoint sends only
+identity and paper queries and creates no plot ticket. Drawing-fit refusals
+are returned in `fit_error` and logged with the job ID.
 
 An older PDF-generated HPGL tab shows a version notice and **Open latest version**
 when PDF Studio has prepared a replacement. This opens the current version while

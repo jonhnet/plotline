@@ -67,6 +67,22 @@ pub struct Observation {
     pub limits: [i32; 4],
 }
 
+impl Observation {
+    /// PDF placement and the final registered plot must use the same bounds.
+    pub fn registered_limits(&self, r: &crate::media::Registration) -> Result<[i32; 4]> {
+        ensure!(
+            (self.units_per_mm - 40.).abs() < 1e-6,
+            "Unexpected plotter units/mm"
+        );
+        Ok([
+            r.limits[0].max(self.limits[0]),
+            r.limits[1].max(self.limits[1]),
+            r.limits[2].min(self.limits[2]),
+            r.limits[3].min(self.limits[3]),
+        ])
+    }
+}
+
 // Keep the original refusal, with enough physical context to diagnose paper
 // size, orientation and fixed-placement mismatches. No fit rule is relaxed.
 pub fn explain_fit(error: anyhow::Error, context: &str) -> anyhow::Error {
@@ -158,7 +174,13 @@ impl Setup {
                 }
             }
         }
-        context.push_str(" Load the matching sheet and check plotter & paper again, or adjust paper/placement in the source Studio; scale is preserved.");
+        if job.pdf.is_some() && observation.is_some() {
+            context.push_str(" Check the loaded sheet and orientation. To resize, use Fit to paper in PDF Studio with Measure loaded paper first checked, then preview the pen strokes again.");
+        } else if job.pdf.is_some() {
+            context.push_str(" Check the target sheet and loading in PDF Studio. To resize, use Fit to paper and preview the pen strokes again.");
+        } else {
+            context.push_str(" Load the matching sheet and check plotter & paper again, or adjust placement in the source Studio. Scale is preserved.");
+        }
         context
     }
     pub fn new(job: &Job) -> Self {
@@ -300,19 +322,10 @@ impl Setup {
     }
     pub fn profile(&self, observation: Option<&Observation>) -> Result<Profile> {
         if let Some(r) = &self.registration {
-            let mut limits = r.limits;
-            if let Some(o) = observation {
-                ensure!(
-                    (o.units_per_mm - 40.).abs() < 1e-6,
-                    "Unexpected plotter units/mm"
-                );
-                limits = [
-                    limits[0].max(o.limits[0]),
-                    limits[1].max(o.limits[1]),
-                    limits[2].min(o.limits[2]),
-                    limits[3].min(o.limits[3]),
-                ];
-            }
+            let limits = match observation {
+                Some(o) => o.registered_limits(r)?,
+                None => r.limits,
+            };
             return Ok(Profile {
                 units_per_mm: 40.,
                 limits,
@@ -326,17 +339,9 @@ impl Setup {
                 .ok_or_else(|| anyhow::anyhow!("No saved device limits are available"))?;
             (o.units_per_mm, o.limits)
         } else {
-            let x = (self.paper_x_mm - self.margins_mm[0] - self.margins_mm[1]) * 20.;
-            let y = (self.paper_y_mm - self.margins_mm[2] - self.margins_mm[3]) * 20.;
-            (
-                40.,
-                [
-                    -x.round() as i32,
-                    -y.round() as i32,
-                    x.round() as i32,
-                    y.round() as i32,
-                ],
-            )
+            let x = self.paper_x_mm - self.margins_mm[0] - self.margins_mm[1];
+            let y = self.paper_y_mm - self.margins_mm[2] - self.margins_mm[3];
+            (40., crate::media::nominal_limits([x, y]))
         };
         Ok(Profile {
             units_per_mm: units,

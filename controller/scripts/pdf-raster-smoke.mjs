@@ -42,6 +42,11 @@ try{
  const rawDoc=await done(rawUpload.status_url);assert.equal(rawDoc.status,'ready');
  const gate=await browser.newPage();gate.on('pageerror',e=>errors.push(e.message));
  await gate.goto(base+'/pdf?document='+rawDoc.id);
+ // Neither edge of this 160 × 120 mm source can span the HP7585 platen.
+ // Select the same loadable sheet as the authored fixture before previewing.
+ await gate.locator('#review-paper').waitFor();
+ await gate.locator('#media').selectOption(String(caps.media_profiles.indexOf(intent.pages[0].target_media)));
+ await gate.locator('#fit').click();
  await gate.waitForFunction(()=>!document.getElementById('convert-button').disabled);
  assert.equal(await gate.locator('#raster').inputValue(),'reject');
  assert(await gate.locator('#raster').isVisible(),'Image decision is expanded on a fresh image PDF');

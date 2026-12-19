@@ -10,7 +10,7 @@ stream; opaque PNGs retain their pixel grid. EXIF rotation/reflection is applied
 and transparent PNG pixels are composited onto white paper at native resolution.
 Embedded density sets the initial physical size; missing/invalid density uses
 300 pixels/inch. The source-size note shows pixels, density and physical size.
-Choose the target sheet and **Fit page inside printable area** as usual.
+Choose the target sheet and **Fit to paper** as usual.
 
 New standalone images start with **Draw with pens**, the available pen palette,
 100% fullness, and black recovery off. Those are editable defaults; existing PDFs

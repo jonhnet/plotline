@@ -3,7 +3,7 @@ import {studioNavigation,openStudio,sourceLinks} from '/studio-navigation.js';
 import {usablePen,outputSlot,entrySources,resolveRecipePens,slotMaterial,unavailableSlots,recipeKey,screenPenChoices,rasterRoles,rasterRoleLabel,rasterAssignmentIssue} from '/pdf-pens.js';
 import {renderPreviewControls,migrateStudioStorage,stable,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,editHistory,renderStudioProgress,wireStudioTrays,studioNotice as notice} from '/studio.js';
 import {previewNavigation} from '/preview-navigation.js';
-import {sheetAngle,platenWidth,fitsPlaten,loadSheet,turnSheet} from '/pdf-paper.js';
+import {sheetAngle,platenWidth,fitsPlaten,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
 import {replaceSourceRecipe} from '/pdf-recipe.js';
 import {revealInk,renderInkSets,nearest,equivalent,colorName,editLoadedPen,newInkId} from '/inksets.js';
 for(const storage of [sessionStorage,localStorage])migrateStudioStorage(storage,'plotline-pdf-workspace');
@@ -21,6 +21,7 @@ let caps,
   mediaSnapshot = null,
   paperOffsetsMm = [0, 0];
 let updatingPlot = null;
+let hardwareEnabled = false, placementStatus = null, pageScale = 1;
 bindPaperUnits();
 const defaults = () => [
   { id: "black", label: "Black", color_srgb: "#000000", width_mm: 0.3 },
@@ -59,6 +60,13 @@ function sourcePage() {
   return doc?.inspection?.pages.find((p) => p.page_index === number("page"));
 }
 const sizeText=paperSize;
+// As with the paper fields, keep the exact fitted value in the recipe until
+// the user actually edits it. A long decimal should not hide in a narrow input.
+function showScale(scale) {
+  pageScale = scale;
+  $("scale").value = Number.isFinite(scale) ? Number(scale.toPrecision(8)) : "";
+}
+$("scale").oninput = () => { pageScale = number("scale"); };
 function showOffsets(offsets = paperOffsetsMm) {
   paperOffsetsMm = [...offsets];
   ["x", "y"].forEach((axis, i) => writePaperField($(`offset-${axis}`),offsets[i]));
@@ -90,11 +98,43 @@ function paperLabels() {
   }
   paperSummary();
 }
+function placementKey(target) {
+  return stable([activeEntry.key,number('page'),target,number('rotation'),pageScale,paperOffsetsMm,$('use-loaded-paper').checked]);
+}
+function renderPlacement(target,issue,placed) {
+  $('loaded-paper-option').hidden = !hardwareEnabled || !target;
+  if (placementStatus && placementStatus.key !== placementKey(target)) placementStatus = null;
+  const status = placementStatus;
+  $('fit').disabled = $('center').disabled = !!issue || !!status?.pending;
+  let message = '', warning = false;
+  if (status?.pending) message = 'Measuring the loaded drawing area…';
+  else if (status?.error) {
+    message = status.error;
+    warning = true;
+  } else if (status) {
+    if (status.observation) {
+      const {limits:[x0,y0,x1,y1],units_per_mm,observed_at} = status.observation;
+      const measured = [(x1-x0)/units_per_mm,(y1-y0)/units_per_mm];
+      if (sheetAngle(target)%180) measured.reverse();
+      const time = new Date(observed_at).toLocaleTimeString();
+      message = `Measured ${sizeText(measured,{precision:3})}\n` +
+        `Usable area ${sizeText(status.rect.slice(2),{precision:3})}\n` +
+        `Read at ${time}. Plot checks again.`;
+    }
+    if (placed.some((v,i) => v > status.rect[i+2] + 1e-7)) {
+      message += (message ? '\n' : '') + 'Centered at the current scale. The page extends beyond the printable area. Use Fit to paper to resize it.';
+      warning = true;
+    }
+  }
+  $('placement-status').textContent = message;
+  $('placement-status').hidden = !message;
+  $('placement-status').classList.toggle('warning', warning);
+}
 function paperSummary() {
   const source = sourcePage();
   if (!source) return;
   const target = media(),
-    scale = number("scale");
+    scale = pageScale;
   let size = [...source.source_size_mm];
   if (number("rotation") % 180) size.reverse();
   const placed = size.map((v) => v * scale);
@@ -104,17 +144,18 @@ function paperSummary() {
   $('sheet-loading').replaceChildren();
   if(target)for(const angle of [0,90,180,270]){
     const width=platenWidth(target,angle),valid=fitsPlaten(width);
-    const option=new Option(`${sizeText([width])} across · wide margin ${['left','top','right','bottom'][angle/90]}${valid?'':width<279.4?' · too narrow':' · too wide'}`,String(angle));
+    const option=new Option(`${sizeText([width])} · wide margin ${['left','top','right','bottom'][angle/90]}${valid?'':width<279.4?' · too narrow':' · too wide'}`,String(angle));
     option.disabled=!valid;$('sheet-loading').add(option);
   }
   $('sheet-loading').disabled=!target;
   if(target)$('sheet-loading').value=String(sheetAngle(target));
   const issue=paperLoadingIssue();
+  renderPlacement(target,issue,placed);
   $('sheet-loading-issue').textContent=issue;$('sheet-loading-issue').hidden=!issue;
   $("paper-summary").textContent =
-    `Placed PDF page: ${sizeText(placed)}\nSheet: ${sizeText(sheet)} · printable: ${sizeText(printable)}`;
+    `Placed page ${sizeText(placed)}\nTarget sheet ${sizeText(sheet)}\nTarget printable area ${sizeText(printable)}`;
   $("source-size-note").textContent =
-    `Scale 1× means the received ${sizeText(source.source_size_mm)} PDF. Fit computes an additional scale to the printable area.`;
+    `Scale 1× uses the received ${sizeText(source.source_size_mm)} PDF. Center page keeps the current scale.`;
   if(doc.inspection?.image_input){
     const input=doc.inspection.image_input;
     $('source-size-note').textContent=`Original image: ${input.pixels.join(' × ')} pixels. Scale 1× uses ${input.resolution_ppi.map(v=>Math.round(v)).join(' × ')} pixels/inch (${sizeText(source.source_size_mm)}). Fit places it inside the selected sheet’s printable area.`;
@@ -150,7 +191,7 @@ function readIntent() {
     page_index: index,
     source_size_mm: originalPage?.source_size_mm || source.source_size_mm,
     placement: {
-      scale: number("scale"),
+      scale: pageScale,
       rotation_deg: number("rotation"),
       offset_mm: [...paperOffsetsMm],
     },
@@ -265,13 +306,13 @@ function updateGeneration() {
   const oldPreview=matched&&current.status==='ready'&&(!lossPage?.artifacts?.detail_loss||(lossPage.detail_loss?.version||0)<2);
   const prepared=preparedPage(),job=prepared?.job_id?prepared:null;
   const needsPreparation=matched&&!running&&!prepared;
-  $("convert-button").disabled = missingPens || posting || doc?.status !== "ready" || (matched&&!oldPreview&&!expired&&(!needsPreparation||!!updatingPlot));
+  $("convert-button").disabled = !!placementStatus?.pending || missingPens || posting || doc?.status !== "ready" || (matched&&!oldPreview&&!expired&&(!needsPreparation||!!updatingPlot));
   $("convert-button").title=paperIssue||assignmentIssue||'';
   $("convert-button").textContent =
     posting || (running && same) || (!!updatingPlot && same)
       ? "Generating pen preview…"
       : expired ? 'Rebuild preview' : oldPreview ? 'Update pen preview' : needsPreparation&&activeEntry?.preparationError ? 'Retry plot preparation' : "Preview pen strokes";
-  $("update-plot").disabled=missingPens || posting || !!updatingPlot || !job;
+  $("update-plot").disabled=!!placementStatus?.pending || missingPens || posting || !!updatingPlot || !job;
   $("update-plot").textContent="Open plot ↗";
   $("update-plot").title=job?'Open these pen strokes in HPGL Studio':prepared?.status==='empty'?'This page has no drawable pen paths.':updatingPlot?'Finishing the pen preview and registering its plot.':'Preview the current pen settings first.';
   const previewReady=matched&&!running&&!oldPreview&&!expired&&!missingPens&&!!prepared;
@@ -506,12 +547,13 @@ function pageSelection(intent = doc.intent) {
   return intent?.pages.find((p) => p.page_index === index);
 }
 function setPlacement(selection) {
+  placementStatus = null;
   const p = selection?.placement || {
     scale: 1,
     rotation_deg: 0,
     offset_mm: [0, 0],
   };
-  $("scale").value = p.scale;
+  showScale(p.scale);
   $("rotation").value = p.rotation_deg;
   showOffsets(p.offset_mm);
   mediaSnapshot = selection?.target_media
@@ -603,6 +645,7 @@ function applyRecipe(){
 }
 function activateEntry(entry){
   if(entry===activeEntry)return;
+  placementStatus=null;
   stashEntry();clearTimeout(poll);selectionToken++;lastEdit=null;notice();
   activeEntry=entry;doc=entry?.source||null;current=entry?.current||null;posting=!!entry?.posting;updatingPlot=entry?.updatingPlot||null;
   $('empty').hidden=!!entry;$('review').hidden=!entry;
@@ -910,6 +953,7 @@ function renderProgress(){
   if(doc){
     if(['received','inspecting'].includes(doc.status)){text=doc.original_format==='svg'?'Importing SVG…':'Reading document…';percent=null;}
     else if(doc.status==='error'){text='Unable to read document';}
+    else if(placementStatus?.pending){text='Measuring the loaded drawing area…';percent=null;}
     else if(posting){text='Submitting preview choices…';percent=null;}
     else if(running){
       const phases=['extracting','preparing','reading','clips','coverage','indexing','visibility','planning','routing','verification','artifacts','previews','complete'];
@@ -1040,9 +1084,7 @@ $("convert").oninput = event => {if(event.target.id==='sheet-loading')return;if(
 $("convert").onchange = event => {if(event.target.id.startsWith('raster'))rasterControls();dirty(event);};
 ["x", "y"].forEach((axis, i) => {
   $(`offset-${axis}`).oninput = () => {
-    paperOffsetsMm[i] =
-      number(`offset-${axis}`);
-    dirty();
+    paperOffsetsMm[i] = number(`offset-${axis}`);
   };
 });
 onPaperUnitChange(() => {
@@ -1055,23 +1097,57 @@ $("fill").onchange = () => {
 };
 $('map-automatically').onclick=mapAutomatically;
 $('stroke-mode').onchange=()=>{$('tolerance-label').hidden=$('stroke-mode').value==='pen';renderInks();dirty();};
-$("fit").onclick = () => {
-  const p = doc.inspection.pages.find((p) => p.page_index === number("page")),
-    target = media();
-  const rect = target?.printable_rect_mm || [0, 0, ...p.source_size_mm];
-  const inset = target?.content_inset_mm || 0;
-  let [w, h] = p.source_size_mm;
-  if (number("rotation") % 180) [w, h] = [h, w];
-  const scale = Math.min((rect[2] - 2 * inset) / w, (rect[3] - 2 * inset) / h);
-  $("scale").value = scale;
-  showOffsets([
-    rect[0] + (rect[2] - w * scale) / 2,
-    rect[1] + (rect[3] - h * scale) / 2,
-  ]);
+async function positionPage(fit) {
+  if (!fit && !$('scale').reportValidity()) return;
+  const page = sourcePage(), target = media();
+  const measure = hardwareEnabled && !!target && $('use-loaded-paper').checked;
+  const status = {key:placementKey(target), pending:measure};
+  placementStatus = status;
+  let placement;
+  try {
+    if (measure) {
+      paperSummary();
+      updateGeneration();
+      const result = await api('/api/plotter/check-paper', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({target_media:target}),
+      });
+      // A page switch, undo or placement edit supersedes the in-flight check.
+      if (placementStatus !== status) return;
+      status.rect = result.printable_rect_mm;
+      status.observation = result.observation;
+    } else {
+      status.rect = target?.printable_rect_mm || [0,0,...page.source_size_mm];
+    }
+    placement = placePage(page.source_size_mm,number('rotation'),status.rect,
+      target?.content_inset_mm || 0,fit ? undefined : pageScale);
+  } catch (error) {
+    if (placementStatus !== status) return;
+    status.pending = false;
+    status.error = `Placement unchanged. ${error.message}` +
+      (measure ? ' Uncheck “Measure loaded paper first” to use the selected sheet alone.' : '');
+    paperSummary();
+    updateGeneration();
+    return;
+  }
+  if (fit) showScale(placement.scale);
+  showOffsets(placement.offset_mm);
+  status.pending = false;
+  status.key = placementKey(target);
   dirty();
+}
+$('fit').onclick = () => positionPage(true);
+$('center').onclick = () => positionPage(false);
+$('use-loaded-paper').oninput = event => event.stopPropagation();
+$('use-loaded-paper').onchange = event => {
+  event.stopPropagation();
+  paperSummary();
+  updateGeneration();
 };
 try {
-  [caps,carousel]=await Promise.all([api("/api/v1/capabilities"),api("/api/carousel")]);
+  let service;
+  [caps,carousel,service]=await Promise.all([api("/api/v1/capabilities"),api("/api/carousel"),api("/api/status")]);
+  hardwareEnabled = service.hardware_enabled;
   await library();
   const requestedURL=new URL(location.href);
   const stored=JSON.parse(sessionStorage.getItem('plotline-pdf-workspace')||localStorage.getItem('plotline-pdf-workspace')||'null');

@@ -31,7 +31,7 @@ if(typeof window!=='undefined')window.addEventListener('storage',event=>{
 export function writePaperField(input,mm){
   const field=fields.get(input);if(!field)throw Error('Paper field is not bound: '+input.id);
   field.mm=mm;field.unit=unit;
-  input.value=Number.isFinite(mm)?decimal(paperValue(mm,field.power),8):'';
+  input.value=Number.isFinite(mm)?decimal(paperValue(mm,field.power),Number(input.dataset.paperPrecision??8)):'';
   field.text=input.value;
   for(const bound of ['min','max'])if(field[bound]!=null)input[bound]=String(field[bound]/factor(field.power));
 }

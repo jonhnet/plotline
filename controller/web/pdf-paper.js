@@ -7,6 +7,15 @@ export const platenWidth = (media,angle=sheetAngle(media)) => media.sheet_size_m
 export const fitsPlaten = width => width>=279.4-1e-6 && width<=914.4+1e-6;
 const clean = values => values.map(v=>Number(v.toFixed(6)));
 
+// Center the rotated source page. With no requested scale, fit that entire
+// page inside the inset. An explicit scale is preserved even for an oversize page.
+export function placePage([w,h],rotation,[x,y,width,height],inset,scale) {
+  if(rotation%180)[w,h]=[h,w];
+  scale??=Math.min((width-2*inset)/w,(height-2*inset)/h);
+  if(!Number.isFinite(scale)||scale<0.001)throw Error('The printable area is too small for this page. Check the target sheet and paper loading.');
+  return {scale,offset_mm:[x+(width-w*scale)/2,y+(height-h*scale)/2]};
+}
+
 export function loadSheet(media,angle) {
   const result=structuredClone(media),base=sheetAngle(media),turns=(angle-base+360)%360/90;
   if(![0,90,180,270].includes(angle))throw Error('Choose a quarter-turn sheet orientation.');

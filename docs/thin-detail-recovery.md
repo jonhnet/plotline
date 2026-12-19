@@ -29,6 +29,9 @@ usable and offer **Update pen preview** to compute the focused diagnostic.
 2. Run existing path planning with its original width allowance. Intersect
    unrepresented coverage with the narrow parts that a strict pen cannot reach.
    Deliberate broad hatch gaps and omitted fills do not request recovery.
+   Expanding a residual around a round pen cut by the same radius can produce
+   a self-crossing search area in GEOS. Repair invalid search areas and keep
+   only their polygonal parts before clipping to the original safe centerlines.
 3. Reuse original stroke centerlines, including dashes, where available. For
    remaining filled details, sample polygon boundaries and use GEOS Voronoi
    edges between opposing boundary sites as an approximate medial graph. Remove

@@ -26,6 +26,13 @@ can retry from the retained conversion; viewing a historical preview alone never
 replaces today's draft. Existing HPGL jobs and historical automatic-intake receipts
 remain available. Earlier job bytes and active physical plot receipts stay immutable.
 
+To fit a PDF to loaded paper, select the matching target sheet and loading, then
+click **Fit to paper** with **Measure loaded paper first** checked. **Center page**
+uses the same printable area and keeps a manually chosen scale. Either action
+can use the selected profile alone when working offline. Follow with **Preview
+pen strokes**, **Open plot ↗** and **Plot**. The plotter checks the paper again
+before drawing. If it changed, reload the intended paper or repeat the fit.
+
 MapStudio already knows its conversion choices. Its normal Print flow does not
 stop in PDF Studio. Optional PDF downloads and conversion overrides remain under
 PDF & other options. A completed preparation opens the same plot on subsequent

@@ -340,6 +340,7 @@ async fn plotter_status(State(app): State<App>) -> Result<Json<serde_json::Value
 struct PaperCheck {
     job_id: Option<String>,
     setup: Option<Setup>,
+    target_media: Option<serde_json::Value>,
 }
 async fn check_paper(
     State(app): State<App>,
@@ -352,10 +353,35 @@ async fn check_paper(
             request.job_id.is_some() == request.setup.is_some(),
             "Supply both drawing and settings, or neither"
         );
+        anyhow::ensure!(
+            request.job_id.is_none() || request.target_media.is_none(),
+            "Check either a drawing or a target sheet"
+        );
         if let (Some(id), Some(setup)) = (&request.job_id, &request.setup) {
             setup.validate(&s.get(id)?)?;
         }
+        let placement = if let Some(media) = &request.target_media {
+            let r = crate::media::Registration::for_media(media)?;
+            let rect @ [x, y, w, h]: [f64; 4] =
+                serde_json::from_value(media["printable_rect_mm"].clone())?;
+            anyhow::ensure!(
+                x >= 0.
+                    && y >= 0.
+                    && w > 0.
+                    && h > 0.
+                    && x + w <= r.sheet_size_mm[0] + 1e-7
+                    && y + h <= r.sheet_size_mm[1] + 1e-7,
+                "Invalid printable rectangle"
+            );
+            Some((r, rect))
+        } else {
+            None
+        };
         let observation = p.check_paper(&s)?;
+        if let Some((r, rect)) = placement {
+            let printable = r.printable_rect(rect, observation.registered_limits(&r)?)?;
+            return Ok(json!({"observation": observation, "printable_rect_mm": printable}));
+        }
         let fit_error = if let (Some(id), Some(setup)) = (&request.job_id, request.setup) {
             let context = setup.fit_context(&s.get(id)?, Some(&observation));
             (|| -> anyhow::Result<()> {
@@ -364,7 +390,10 @@ async fn check_paper(
                     .map_err(|error| crate::layout::explain_fit(error, &context))
             })()
             .err()
-            .map(|e| e.to_string())
+            .map(|e| {
+                eprintln!("Paper check refused job {id}: {e:#}");
+                e.to_string()
+            })
         } else {
             None
         };

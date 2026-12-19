@@ -234,7 +234,8 @@ function paperComparison(a) {
     : 'Use Check plotter & paper to measure the loaded drawable area.';
   const over = measured ? outsideEdges(drawingBounds(selected, setup), measured) : [];
   $('paper-overflow').textContent = over.length
-    ? `Drawing bounds exceed the last measurement: ${over.map(({edge, mm}) => `${edge} by ${paperLength(mm)}`).join('; ')}. Load the intended sheet and check again.`
+    ? `Drawing bounds exceed the last measurement: ${over.map(({edge, mm}) => `${edge} by ${paperLength(mm)}`).join('; ')}. Load the intended sheet and check again.` +
+      (selected.pdf ? ' To resize, use Fit to paper in PDF Studio and preview again.' : '')
     : '';
   $('paper-overflow').hidden = !over.length;
   $('paper-comparison').hidden = false;

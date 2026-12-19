@@ -25,6 +25,14 @@ try{
  await page.goto(base+'/pdf?document='+doc.id);await page.waitForFunction(()=>!document.getElementById('convert-button').disabled);
  const selection=()=>page.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('plotline-pdf-workspace'));const d=s.documents.find(d=>d.key===s.active);return d.recipe.pages.find(p=>p.page_index===Number(document.getElementById('page').value));});
  const initial=await selection(),original=initial.target_media,placement=initial.placement;
+ assert(await page.locator('#loaded-paper-option').isHidden(),'No plotter queries on a preview-only server');
+ await page.locator('#scale').fill('0.7');
+ await page.locator('#center').click();
+ const centered=(await selection()).placement,[x,y,w,h]=original.printable_rect_mm;
+ const size=[...initial.source_size_mm];if(placement.rotation_deg%180)size.reverse();
+ assert.equal(centered.scale,.7);near(centered.offset_mm,[x+(w-.7*size[0])/2,y+(h-.7*size[1])/2]);
+ await page.locator('#undo').click();await page.locator('#undo').click();
+ assert.deepEqual((await selection()).placement,placement);
  // A sheet turn composes the calibrated transform; it never rotates the PDF.
  await page.locator('#turn-sheet').click();let changed=await selection();
  near(changed.target_media.sheet_size_mm,[279.4,431.8]);assert.equal(changed.target_media.orientation_deg,90);assert.deepEqual(changed.placement,placement);
