@@ -119,6 +119,20 @@ pub fn centerlines(geometry: &Geometry, settings: Settings) -> Result<Vec<Vec<Po
     Ok(output)
 }
 
+/// Buffering the remains of a round pen cut by the same radius can collapse
+/// its arc into a self-intersection (GEOS 3.12). Repair only this search
+/// neighborhood. Discard collapsed edges before intersecting its area with
+/// the original, full-precision safe centerline region.
+fn recovery_envelope(residual: &Geometry, radius: f64) -> Result<Geometry> {
+    let envelope = g::round_buffer(residual, radius)?;
+    if envelope.is_valid()? {
+        return Ok(envelope);
+    }
+    let repaired = Geometry::create_multipolygon(polygons(&envelope.make_valid()?)?)?;
+    g::validate(&repaired, "Thin-detail search neighborhood")?;
+    Ok(repaired)
+}
+
 pub fn recover(
     paint: &Paint,
     paths: &[Vec<Point>],
@@ -163,7 +177,7 @@ pub(crate) fn recover_with_safe(
     if residual.area()? <= settings.guard().powi(2) {
         return Ok(vec![]);
     }
-    let target = g::round_buffer(&residual, radius)?.intersection(safe)?;
+    let target = recovery_envelope(&residual, radius)?.intersection(safe)?;
     let target = target.difference(&occupied)?;
     if target.is_empty()? {
         return Ok(vec![]);
@@ -187,7 +201,7 @@ pub(crate) fn recover_with_safe(
     let remaining = residual.difference(&g::round_buffer(&represented, settings.guard() * 2.)?)?;
     if remaining.area()? > settings.guard().powi(2) {
         let target = target
-            .intersection(&g::round_buffer(&remaining, radius)?)?
+            .intersection(&recovery_envelope(&remaining, radius)?)?
             .difference(&g::round_buffer(&represented, -radius * 0.2)?)?;
         // Restrict expensive medial work to the missing neighborhood. A broad
         // surviving body or a long clipped street must not be tessellated just
@@ -293,4 +307,29 @@ pub fn missing(paint: &Paint, ink: &Geometry, settings: Settings) -> Result<Vec<
         }
     }
     Ok(bounds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_radius_round_cuts_leave_a_valid_recovery_area() -> Result<()> {
+        // An angled pen ending inside a square leaves a concave circular cap.
+        // Expanding that cap by exactly its radius folded the outline back
+        // onto itself on GEOS 3.12.1, depending on placement.
+        for y in [200., 200.01, 200.5] {
+            let square = Geometry::create_rectangle(98.5, y - 1.5, 101.5, y + 1.5)?;
+            let cut = g::round_buffer(&g::line(&[[103., y + 0.5], [100., y]])?, 0.5)?;
+            let remaining = square.difference(&cut)?;
+            let area = recovery_envelope(&remaining, 0.5)?;
+            assert!(area.is_valid()?);
+            assert!(area.covers(&remaining)?);
+            let safe = Geometry::create_rectangle(99., y - 1., 101., y + 1.)?;
+            let target = area.intersection(&safe)?;
+            assert!(safe.covers(&target)?);
+            assert!(target.area()? > 3.9);
+        }
+        Ok(())
+    }
 }
