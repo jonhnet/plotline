@@ -105,7 +105,7 @@ function renderPlacement(target,issue,placed) {
   $('loaded-paper-option').hidden = !hardwareEnabled || !target;
   if (placementStatus && placementStatus.key !== placementKey(target)) placementStatus = null;
   const status = placementStatus;
-  $('fit').disabled = $('center').disabled = !!issue || !!status?.pending;
+  $('fit').disabled = $('center').disabled = $('center-paper').disabled = !!issue || !!status?.pending;
   let message = '', warning = false;
   if (status?.pending) message = 'Measuring the loaded drawing area…';
   else if (status?.error) {
@@ -121,8 +121,11 @@ function renderPlacement(target,issue,placed) {
         `Usable area ${sizeText(status.rect.slice(2),{precision:3})}\n` +
         `Read at ${time}. Plot checks again.`;
     }
-    if (placed.some((v,i) => v > status.rect[i+2] + 1e-7)) {
-      message += (message ? '\n' : '') + 'Centered at the current scale. The page extends beyond the printable area. Use Fit to paper to resize it.';
+    // With unequal margins a page can fit by size and still cross one edge.
+    if (placed.some((v,i) => paperOffsetsMm[i] < status.rect[i] - 1e-7 ||
+        paperOffsetsMm[i] + v > status.rect[i] + status.rect[i+2] + 1e-7)) {
+      message += (message ? '\n' : '') + 'The page extends beyond the printable area. ' +
+        (status.onPaper ? 'Reduce the scale and center on paper again to keep the whole page inside.' : 'Use Fit to paper to resize it.');
       warning = true;
     }
   }
@@ -155,7 +158,7 @@ function paperSummary() {
   $("paper-summary").textContent =
     `Placed page ${sizeText(placed)}\nTarget sheet ${sizeText(sheet)}\nTarget printable area ${sizeText(printable)}`;
   $("source-size-note").textContent =
-    `Scale 1× uses the received ${sizeText(source.source_size_mm)} PDF. Center page keeps the current scale.`;
+    `Scale 1× uses the received ${sizeText(source.source_size_mm)} PDF. Both centering options keep the current scale.`;
   if(doc.inspection?.image_input){
     const input=doc.inspection.image_input;
     $('source-size-note').textContent=`Original image: ${input.pixels.join(' × ')} pixels. Scale 1× uses ${input.resolution_ppi.map(v=>Math.round(v)).join(' × ')} pixels/inch (${sizeText(source.source_size_mm)}). Fit places it inside the selected sheet’s printable area.`;
@@ -1097,11 +1100,12 @@ $("fill").onchange = () => {
 };
 $('map-automatically').onclick=mapAutomatically;
 $('stroke-mode').onchange=()=>{$('tolerance-label').hidden=$('stroke-mode').value==='pen';renderInks();dirty();};
-async function positionPage(fit) {
+async function positionPage(action) {
+  const fit = action === 'fit';
   if (!fit && !$('scale').reportValidity()) return;
   const page = sourcePage(), target = media();
   const measure = hardwareEnabled && !!target && $('use-loaded-paper').checked;
-  const status = {key:placementKey(target), pending:measure};
+  const status = {key:placementKey(target), pending:measure, onPaper:action === 'paper'};
   placementStatus = status;
   let placement;
   try {
@@ -1119,7 +1123,9 @@ async function positionPage(fit) {
     } else {
       status.rect = target?.printable_rect_mm || [0,0,...page.source_size_mm];
     }
-    placement = placePage(page.source_size_mm,number('rotation'),status.rect,
+    // A measured window constrains drawing, but cannot locate the sheet edges.
+    const rect = status.onPaper && target ? [0,0,...target.sheet_size_mm] : status.rect;
+    placement = placePage(page.source_size_mm,number('rotation'),rect,
       target?.content_inset_mm || 0,fit ? undefined : pageScale);
   } catch (error) {
     if (placementStatus !== status) return;
@@ -1136,8 +1142,9 @@ async function positionPage(fit) {
   status.key = placementKey(target);
   dirty();
 }
-$('fit').onclick = () => positionPage(true);
-$('center').onclick = () => positionPage(false);
+$('fit').onclick = () => positionPage('fit');
+$('center').onclick = () => positionPage('printable');
+$('center-paper').onclick = () => positionPage('paper');
 $('use-loaded-paper').oninput = event => event.stopPropagation();
 $('use-loaded-paper').onchange = event => {
   event.stopPropagation();

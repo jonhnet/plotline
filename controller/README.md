@@ -190,16 +190,21 @@ a message before preparing a new plot. A different feed/platen arrangement uses
 nominal registration instead of reusing the old loading's measured device limits.
 
 **Fit to paper** scales and centers the whole rotated PDF page within the
-printable area, using the profile's existing content inset. **Center page**
-keeps the current scale, even if parts of the page will fall outside that area.
-The floating preview **Fit** control only resets the view.
+printable area, using the profile's existing content inset. To keep the current
+scale, choose **Center in printable area** or **Center on paper**. The latter
+gives the page equal opposing margins on the selected sheet, including any
+whitespace in the source page. With uneven plotter margins, a page can cross
+the printable boundary even when it is smaller than the drawing window.
+PDF Studio warns when this happens. Reduce the scale and center again to keep
+the whole page inside. The floating preview **Fit** only resets the view.
 
 On a controller, **Measure loaded paper first** defaults on. Each placement
-button requests a fresh HP7585 drawing window, maps it to sheet coordinates
-and uses its intersection with the selected printable area and registration
-limits. The reading cannot identify the sheet edges. Choose the matching sheet
-and loading before fitting. The recipe keeps the selected media and the resulting
-placement. If the plotter is busy or unavailable, placement stays unchanged.
+button requests a fresh HP7585 drawing window and intersects it with the
+selected printable area and registration limits. **Center on paper** uses this
+window only to check for overflow. The reading cannot identify the sheet edges.
+Choose the matching sheet and loading before fitting. The recipe keeps the
+selected media and the resulting placement. If the plotter is busy or
+unavailable, placement stays unchanged.
 Uncheck the option to work from the selected profile alone. Preview-only
 servers always use that profile. **Plot** checks the loaded limits again,
 including the final pen footprints.

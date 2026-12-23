@@ -27,9 +27,11 @@ replaces today's draft. Existing HPGL jobs and historical automatic-intake recei
 remain available. Earlier job bytes and active physical plot receipts stay immutable.
 
 To fit a PDF to loaded paper, select the matching target sheet and loading, then
-click **Fit to paper** with **Measure loaded paper first** checked. **Center page**
-uses the same printable area and keeps a manually chosen scale. Either action
-can use the selected profile alone when working offline. Follow with **Preview
+click **Fit to paper** with **Measure loaded paper first** checked. To keep the
+current scale, choose **Center in printable area** or **Center on paper**.
+The latter centers the entire source page between the sheet edges. Check the
+warning if a wide margin cuts into the page. All three actions can use the
+selected profile alone when working offline. Follow with **Preview
 pen strokes**, **Open plot ↗** and **Plot**. The plotter checks the paper again
 before drawing. If it changed, reload the intended paper or repeat the fit.
 

@@ -31,7 +31,26 @@ try{
  const centered=(await selection()).placement,[x,y,w,h]=original.printable_rect_mm;
  const size=[...initial.source_size_mm];if(placement.rotation_deg%180)size.reverse();
  assert.equal(centered.scale,.7);near(centered.offset_mm,[x+(w-.7*size[0])/2,y+(h-.7*size[1])/2]);
- await page.locator('#undo').click();await page.locator('#undo').click();
+ // Center the full page, including its asymmetric whitespace. Only its offsets change.
+ await page.getByRole('button',{name:'Center on paper'}).click();
+ const onPaper=await selection();
+ assert.deepEqual(onPaper.target_media,original);
+ assert.equal(onPaper.placement.scale,.7);near(onPaper.placement.offset_mm,[64.77,41.91]);
+ assert(await page.locator('#placement-status').isHidden());
+ await page.locator('#undo').click();assert.deepEqual((await selection()).placement,centered);
+ await page.locator('#redo').click();assert.deepEqual(await selection(),onPaper);
+ await page.locator('#convert-button').click();await page.waitForFunction(()=>!document.getElementById('update-plot').disabled,null,{timeout:120000});
+ const draftOnPaper=(await api('/api/v1/documents/'+doc.id)).draft;
+ const revision=await api('/api/v1/conversions/'+draftOnPaper.current_conversion_id);
+ assert.deepEqual(revision.intent.pages[0],onPaper);
+ // The 100 mm ruler's end ticks now sit at (106.77,66.41) and (176.77,66.41)
+ // on the sheet. Check their device X positions after registered conversion.
+ const commands=await(await fetch(base+'/api/jobs/'+draftOnPaper.jobs[0].job_id+'/source.hpgl')).text();
+ for(const x of [-4845,-2045])assert(commands.includes(`${x},2912;`)&&commands.includes(`${x},2800;`));
+ await page.screenshot({path:state+'/center-on-paper.png'});
+ await page.locator('#center').click();assert(await page.locator('#update-plot').isDisabled());
+ await page.locator('#undo').click();assert(await page.locator('#update-plot').isEnabled());
+ for(let i=0;i<3;i++)await page.locator('#undo').click();
  assert.deepEqual((await selection()).placement,placement);
  // A sheet turn composes the calibrated transform; it never rotates the PDF.
  await page.locator('#turn-sheet').click();let changed=await selection();
@@ -53,6 +72,14 @@ try{
   await page.locator('#sheet-loading').selectOption(String(angle));changed=await selection();
   assert.equal(changed.target_media.orientation_deg,angle);near(changed.target_media.sheet_size_mm,[431.8,279.4]);assert.deepEqual(changed.placement,placement);
   assert(!changed.target_media.calibration,'Changing platen/feed dimensions must drop the old measurement');
+  // A page smaller than the drawing window can still cross the wide margin.
+  const scale=angle%180 ? .78 : .85;
+  assert(size.every((v,i)=>v*scale<changed.target_media.printable_rect_mm[i+2]));
+  await page.locator('#scale').fill(String(scale));await page.locator('#center-paper').click();
+  const edge=(await selection()).placement;
+  assert.equal(edge.scale,scale);near(edge.offset_mm,size.map(v=>v*(1-scale)/2));
+  assert.match(await page.locator('#placement-status').textContent(),/extends beyond the printable area/);
+  await page.locator('#center').click();assert(await page.locator('#placement-status').isHidden());
   await page.locator('#fit').click();
   await page.locator('#convert-button').click();await page.waitForFunction(()=>!document.getElementById('update-plot').disabled,null,{timeout:120000});
   const draft=(await api('/api/v1/documents/'+doc.id)).draft,job=await api('/api/jobs/'+draft.jobs[0].job_id);
@@ -74,9 +101,14 @@ try{
  near((await selection()).target_media.sheet_size_mm,[279.4,215.9]);
  await page.locator('#turn-sheet').click();near((await selection()).target_media.sheet_size_mm,[215.9,279.4]);assert.equal(await page.locator('#sheet-loading').inputValue(),'180');
  await page.locator('#rotation').selectOption('270');assert.equal((await selection()).target_media.orientation_deg,180);
+ await page.locator('#scale').fill('0.4');await page.locator('#center-paper').click();
+ const rotated=(await selection()).placement;
+ near(rotated.offset_mm,[(215.9-.4*size[1])/2,(279.4-.4*size[0])/2]);
  await page.reload();await page.waitForFunction(()=>document.getElementById('sheet-loading').value==='180');assert.equal(await page.locator('#rotation').inputValue(),'270');
+ assert.deepEqual((await selection()).placement,rotated);
  await page.locator('#save').click();await page.locator('#save-name').fill('Loading recipe');await page.locator('#save-form button[type=submit]').click();await page.waitForFunction(()=>document.getElementById('saved-state').textContent==='Saved');
  await page.locator('#turn-sheet').click();await page.locator('#revert').click();assert.equal(await page.locator('#sheet-loading').inputValue(),'180');
+ assert.deepEqual((await selection()).placement,rotated);
  await page.locator('#page').selectOption('1');await page.locator('#page').selectOption('0');assert.equal(await page.locator('#sheet-loading').inputValue(),'180');
  const large=caps.media_profiles.findIndex(p=>Math.abs(p.sheet_size_mm[0]-863.6)<.01&&Math.abs(p.sheet_size_mm[1]-1117.6)<.01);
  await page.locator('#media').selectOption(String(large));assert(await page.locator('#sheet-loading option[value="0"]').evaluate(e=>e.disabled),JSON.stringify(await selection()));assert(await page.locator('#sheet-loading option[value="90"]').evaluate(e=>!e.disabled));
@@ -95,6 +127,7 @@ try{
  await stale.addInitScript(snapshot=>sessionStorage.setItem('plotline-pdf-workspace',JSON.stringify(snapshot)),snapshot);
  await stale.goto(base+'/pdf?document='+doc.id);await stale.locator('#review-paper').waitFor();
  assert(await stale.locator('#convert-button').isDisabled());
+ assert(await stale.locator('#center-paper').isDisabled());
  assert.match(await stale.locator('#work-detail').textContent(),/11 in to 36 in across the platen/);
  assert.doesNotMatch(await stale.locator('#work-detail').textContent(),/earlier choices/);
  assert.equal(await stale.locator('#work-progress').getAttribute('value'),'0');

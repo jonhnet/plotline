@@ -50,14 +50,23 @@ try{
  assert.match(await page.locator('#source-size-note').textContent(),/1024 × 663/);
  assert.equal(await page.locator('#original').getAttribute('href'),`/api/v1/documents/${doc.id}/original`);
  await page.screenshot({path:state+'/jpeg-preview.png',fullPage:true});
+ // A small image keeps its native density when centered on a larger sheet.
+ const caps=await api('/api/v1/capabilities'),media=caps.media_profiles.find(m=>m.sheet_size_mm[0]>200&&m.sheet_size_mm[0]<300);
+ assert(media);const sheet=String(caps.media_profiles.indexOf(media));
+ await page.locator('#media').selectOption(sheet);await page.locator('#center-paper').click();
+ assert.equal(await page.locator('#scale').inputValue(),'1');
+ for(const [i,axis] of ['x','y'].entries()){
+   const offset=Number(await page.locator('#offset-'+axis).inputValue());
+   assert(Math.abs(2*offset*25.4+doc.inspection.pages[0].source_size_mm[i]-media.sheet_size_mm[i])<.001);
+ }
+ assert.equal((await api(received.status_url)).conversions.length,0);
  await page.locator('#new-document').click();assert.match(await page.locator('#pdf-file').getAttribute('accept'),/image\/png/);
  await page.locator('#pdf-file').setInputFiles(state+'/test.png');await page.locator('#upload button.primary').click();
  await page.waitForFunction(()=>document.querySelector('#document-detail').textContent.startsWith('test.png')&&!document.querySelector('#convert-button').disabled);
  const pngId=new URL(page.url()).searchParams.get('document'),png=await done('/api/v1/documents/'+pngId);
  assert(png.inspection.image_input.transparency_on_white);assert.deepEqual(png.inspection.image_input.pixels,[120,90]);
  // Exercise the full raster-to-pen path. Use a small valid target sheet.
- const caps=await api('/api/v1/capabilities');const media=caps.media_profiles.find(m=>m.sheet_size_mm[0]>200&&m.sheet_size_mm[0]<300);
- assert(media);await page.locator('#media').selectOption(String(caps.media_profiles.indexOf(media)));await page.locator('#fit').click();
+ await page.locator('#media').selectOption(sheet);await page.locator('#fit').click();
  await page.locator('#convert-button').click();
  await page.waitForFunction(()=>['ready','error','unsupported'].includes(document.querySelector('#work-status').dataset.phase)&&!!document.querySelector('#work-status').dataset.conversion,null,{timeout:180000});
  assert.equal(await page.locator('#work-status').getAttribute('data-phase'),'ready',await page.locator('#notice').textContent());

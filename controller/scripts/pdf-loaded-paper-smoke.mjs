@@ -132,6 +132,7 @@ try {
   await ready;
   assert(await field('convert-button').isDisabled());
   assert(await field('update-plot').isDisabled());
+  assert(await field('center-paper').isDisabled());
   await field('offset-y').fill('2.7');
   const sent=page.waitForResponse('**/api/plotter/check-paper');
   release();await sent;
@@ -148,6 +149,21 @@ try {
   near(centered.offset_mm[0],142.2-h*.45);near(centered.offset_mm[1],228.275-w*.45);
   await field('undo').click();near((await selection()).placement.offset_mm[1],68.58);
   await field('redo').click();assert.deepEqual((await selection()).placement,centered);
+  // The same observation changes the safe area, never the center of the sheet.
+  // The rotated page fits the nominal margins but crosses the measured left edge.
+  await field('scale').fill('0.71');
+  await position('center-paper');
+  const onPaper=await selection();
+  assert.deepEqual(onPaper.target_media,initial.target_media);
+  assert.equal(onPaper.placement.scale,.71);assert.equal(onPaper.placement.rotation_deg,90);
+  near(onPaper.placement.offset_mm[0],(279.4-h*.71)/2);
+  near(onPaper.placement.offset_mm[1],(431.8-w*.71)/2);
+  assert.match(await field('placement-status').textContent(),/Measured.*extends beyond/s);
+  await field('use-loaded-paper').uncheck();
+  await position('center-paper');
+  assert.deepEqual(await selection(),onPaper);
+  assert(await field('placement-status').isHidden());
+  await field('use-loaded-paper').check();
   await field('rotation').selectOption('0');
   await controls();
   await position('fit');
@@ -175,7 +191,7 @@ try {
   assert.deepEqual(revision.intent.pages[0].placement,fitted.placement,'Rounded field displays must not round the submitted placement');
   const before=await fixture();
   assert.deepEqual(before.writes,[]);assert.equal(before.starts,0);
-  assert.deepEqual(before.queries,Array(4).fill(['OI;','OH;']).flat());
+  assert.deepEqual(before.queries,Array(5).fill(['OI;','OH;']).flat());
   const popup=context.waitForEvent('page');
   await field('update-plot').click();
   const hpgl=await popup;
