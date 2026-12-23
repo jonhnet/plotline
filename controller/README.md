@@ -1325,6 +1325,14 @@ destinations are real pens; there is no custom conversion-ink editor. No mapping
 action opens a dialog or submits conversion. Source identities stay unchanged and the preview becomes dirty after
 an assignment. **Edit** separately records what is physically loaded.
 
+In HPGL Studio's **Pens** drawer, PDF Studio's **Edit pens…** drawer or pen
+calibration, choose **Edit all pens…** to set diameter, speed or force for
+every loaded pen at once. Leave a field blank to keep each pen's value.
+**Mixed** means the current values differ. Check the listed slots and click
+**Apply to N pens** to save the shared carousel in one revision. Names, design
+colors, measured colors, empty slots and unavailable slots stay unchanged.
+HPGL Studio also offers this action before you open a drawing.
+
 In HPGL Studio, material differences offer inline **Use existing paths** or
 **Rebuild upstream**. Rebuilding selects the source studio with
 pending substitutions; it does not convert or plot automatically. Multiple inks

@@ -23,9 +23,22 @@ try{
  await page.goto(base+'/#'+jobs[0].id);await rendered();assert.deepEqual(errors,[]);
  assert.equal(await page.getByRole('tab').count(),1);assert(await page.locator('#pens-pane').isVisible());assert.equal(await page.locator('aside').count(),0);
  assert.equal(await page.locator('#export-plan').isVisible(),false);assert.equal(await page.locator('#placement-status').isVisible(),false);
- const preview=await page.locator('.preview-area').boundingBox();assert(preview.height>550,'Compact drawer leaves most of the desktop height for the preview');
+ const preview=await page.locator('.preview-area').boundingBox(),paper=await page.locator('#paper-comparison').boundingBox();
+ assert(preview.height>500&&preview.height+paper.height>550,'Most of the desktop stays available for the preview and paper dimensions');
  assert.equal(await page.locator('#work-status').isVisible(),false,'Progress lives only in Plotter');assert.equal(await page.locator('#ink-drawer .ink-drawer-heading').count(),0);
  const tray=await page.locator('#pens').boundingBox(),tools=await page.locator('.pen-tools').boundingBox();assert(tools.x>=tray.x+tray.width,'Pen tools sit beside the tray');
+ assert(tools.y+tools.height<=page.viewportSize().height,'All pen tools fit in the desktop drawer');
+ await page.getByRole('button',{name:'Edit all pens…'}).click();
+ await page.locator('#loaded-pen-form-all [name=force]').fill('6');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>!document.getElementById('carousel-refresh').disabled);
+ const afterEdit=await api('/api/carousel');
+ assert.equal(afterEdit.slots[4].force,6,'Also edits the unmapped loaded pen');
+ // GET setup always reports the current inventory revision.
+ baseline.carousel_revision++;
+ assert.equal(afterEdit.revision,baseline.carousel_revision);
+ assert.equal(await page.locator('#save-state').textContent(),'Not saved');
+ assert.deepEqual(await page.locator('.preview-area').boundingBox(),preview);
  const penPositions=await page.locator('#pens .ink-loaded .pen-cap').evaluateAll(caps=>caps.map(c=>c.getBoundingClientRect().y));assert(Math.max(...penPositions)-Math.min(...penPositions)<1,'Loaded pens align with or without a document source');
  await page.locator('#choose-inks').click();await page.getByLabel('Include ink 2',{exact:true}).uncheck();await page.locator('#ink-inclusion-dialog').getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await page.locator('#save-state').textContent(),'Not saved');
  await page.locator('#choose-inks').click();await page.getByLabel('Include ink 2',{exact:true}).uncheck();await page.locator('#ink-inclusion-dialog').getByRole('button',{name:'Apply',exact:true}).click();await page.waitForFunction(()=>document.getElementById('preview-canvas').dataset.pens==='1');assert.match(await page.locator('#choose-inks').textContent(),/1 omitted/);

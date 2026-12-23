@@ -22,6 +22,10 @@ HPGL Studio exposes the loaded carousel even when no document is open. Its
 eight slots use the same Edit action; document pens and mapping controls appear
 only when a document is selected. Closing the last document keeps inventory
 editing available, so a fresh installation can configure pens before authoring.
+**Edit all pens…** sets the diameter, speed or force of all loaded pens in one
+revision-checked save. Blank fields keep each pen's existing settings. PDF
+Studio and calibration share this editor. Bulk edits preserve names, colors,
+slot status and measured appearance.
 
 Map has one **Feature inks** tray: role names above their actual inks. In Map
 Studio this opens as a full-width bottom drawer from the sidebar's compact

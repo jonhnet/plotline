@@ -93,18 +93,21 @@ try{
   assert.equal(await pdf.locator('dialog[open]').count(),0);await pdf.keyboard.press('Escape');
   carousel.slots[1].width_mm=.7;carousel=await api('/api/carousel',carousel,'PUT');setup.carousel_revision=carousel.revision;
   const stale=await fetch(base+`/api/jobs/${jobId}/prepared.hpgl`,{method:'POST',headers,body:JSON.stringify(setup)});assert.equal(stale.status,422);assert.match(await stale.text(),/Use existing paths/);
-  // A generic PDF has many immutable widths, default single-pass treatment,
-  // and a small grouped view. Assigning one group is an explicit n:1 mapping.
+  // Keep the default width policy until the operator selects single-pass
+  // treatment. Assigning one group is an explicit n:1 mapping.
   execFileSync(project+'/.venv/bin/python',['-c',`import pymupdf\nd=pymupdf.open();p=d.new_page(width=300,height=200)\nfor i in range(24):p.draw_line((30,20+i*6),(220,20+i*6),color=(0,.5,0),width=1+i*.003)\nd.save(${JSON.stringify(state+'/many.pdf')})`]);
   const generic=await upload(await readFile(state+'/many.pdf'));await pdf.goto(web+'/pdf?document='+generic.id);
-  await pdf.locator('#edit-inks').click();await pdf.locator('#inks .pen-cap').first().waitFor();assert.equal(await pdf.locator('#stroke-mode').inputValue(),'pen');assert.equal(await pdf.locator('#ink-grouping,#inks select').count(),0);
+  await pdf.locator('#edit-inks').click();await pdf.locator('#inks .pen-cap').first().waitFor();assert.equal(await pdf.locator('#stroke-mode').inputValue(),'preserve');assert.equal(await pdf.locator('#ink-grouping,#inks select').count(),0);
+  await pdf.locator('#stroke-mode').selectOption('pen');
   // The tiny source PDF is artwork, not a sheet wide enough for the HP7585.
   const profiles=(await api('/api/v1/capabilities')).media_profiles;
   const tabloid=profiles.findIndex(p=>p.id==='hp7585-tabloid-landscape');assert(tabloid>=0);
   await pdf.locator('#media').selectOption(String(tabloid));await pdf.locator('#fit').click();
   assert.match(await pdf.locator('#ink-note').textContent(),/24 source inks/);
   await pdf.locator('#inks .pen-stack .pen-cap').last().click();assert.equal(await pdf.locator('.ink-member-choice').count(),24);
-  await pdf.getByRole('button',{name:'Select all 24',exact:true}).click();await pdf.locator('#inks .pen-cap[data-slot="2"]').click();
+  const editAll=pdf.getByRole('button',{name:'Edit all pens…',exact:true});
+  await pdf.getByRole('button',{name:'Select all 24',exact:true}).click();assert(await editAll.isHidden());
+  await pdf.locator('#inks .pen-cap[data-slot="2"]').click();
   assert.equal(await pdf.locator('dialog[open]').count(),0);
   await pdf.locator('#convert-button').click();await pdf.waitForURL(u=>u.searchParams.has('conversion'));await pdf.waitForFunction(()=>document.querySelector('#work-status').dataset.phase==='ready',null,{timeout:120000});
   const rev=await api('/api/v1/conversions/'+new URL(pdf.url()).searchParams.get('conversion'));assert.equal(Object.keys(rev.intent.ink_mapping).length,24);assert.equal(new Set(Object.values(rev.intent.ink_mapping)).size,1);assert.equal(rev.intent.policies.stroke_width_mode,'pen');
@@ -171,6 +174,7 @@ try{
   unmatchedIntent.palette.inks=[...Array.from({length:12},(_,i)=>({id:'green-'+i,label:'Green '+i,color_srgb:'#008000',width_mm:.229+i*.003})),{id:'red',label:'Red',color_srgb:'#ff0000',width_mm:.3}];
   unmatchedIntent.bindings=unmatchedIntent.palette.inks.map(i=>({ocg_name:i.id,ink_id:i.id}));
   const unmatched=await upload(unmatchedBytes,unmatchedIntent);await pdf.goto(web+'/pdf?document='+unmatched.id);await pdf.locator('#edit-inks').click();await pdf.locator('#inks .ink-count').waitFor();
+  await pdf.locator('#media').selectOption(String(tabloid));await pdf.locator('#center-paper').click();
   const stack=pdf.locator('#inks .ink-pair').filter({has:pdf.locator('.ink-count')});assert.equal(await stack.locator('.ink-count').textContent(),'12');
   await stack.locator('.pen-stack .pen-cap').last().click();assert.equal(await pdf.locator('.ink-member-choice').count(),12);assert.equal(await pdf.locator('dialog[open]').count(),0);
   // The text portion is just as clickable as the cap.
@@ -203,6 +207,25 @@ try{
   const assigned=await api('/api/v1/conversions/'+new URL(pdf.url()).searchParams.get('conversion'));
   const targets=Object.entries(assigned.intent.ink_mapping).filter(([id])=>id.startsWith('green-')).map(([,id])=>id);assert.equal(targets.length,12);assert.equal(new Set(targets).size,1);
   const green=assigned.intent.palette.inks.find(i=>i.id===targets[0]);assert.equal(green.color_srgb,'#008000');assert.equal(green.width_mm,.4);
+  // Editing inventory from the PDF drawer follows the same preview rules as
+  // external changes. Neither action submits a conversion or remaps an ink.
+  const beforeBulk=conversionPosts;
+  async function editAllPens(key,value){
+    await editAll.click();
+    await pdf.locator(`#loaded-pen-form-all [name=${key}]`).fill(value);
+    const saved=pdf.waitForResponse(r=>r.url().endsWith('/api/carousel')&&r.request().method()==='PUT');
+    await pdf.locator('.ink-confirm').click();assert.equal((await saved).status(),200);
+  }
+  await editAllPens('speed_cm_s','10');
+  assert.equal((await api('/api/carousel')).slots[5].speed_cm_s,10);
+  assert(await pdf.locator('#convert-button').isDisabled());
+  await editAllPens('width_mm','0.35');
+  await pdf.waitForFunction(()=>document.querySelector('#inks .pen-cap[data-slot="5"]').textContent==='0.35');
+  const updated=(await active()).recipe;
+  assert.deepEqual(updated.ink_mapping,assigned.intent.ink_mapping);
+  assert.equal(updated.palette.inks.find(i=>i.id===green.id).width_mm,.35);
+  assert(await pdf.locator('#convert-button').isEnabled());assert(await pdf.locator('#update-plot').isDisabled());
+  assert.equal(conversionPosts,beforeBulk);
   assert(await pdf.locator('#settings-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'Only the pen strip scrolls horizontally');
   await pdf.locator('#inks').scrollIntoViewIfNeeded();await pdf.screenshot({path:state+'/pdf-pens.png',fullPage:true});await pdf.setViewportSize({width:700,height:900});assert(await pdf.locator('#convert-button').isVisible());
   assert.deepEqual(errors,[]);await writeFile(state+'/result.json',JSON.stringify({jobId,source:doc.id,generic:generic.id,conversion:rev.id}));

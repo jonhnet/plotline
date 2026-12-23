@@ -1,7 +1,7 @@
 import {bindPaperUnits,onPaperUnitChange,paperLength} from '/paper-units.js';
 import {studioNotice as notice} from '/studio.js';
 bindPaperUnits();
-import {cap,colorName,usable,editLoadedPen} from '/inksets.js';
+import {cap,colorName,usable,editCarousel} from '/inksets.js';
 const $=id=>document.getElementById(id);let carousel,targets=[],target=null,scanId=null,report=null,marks=[],pollEpoch=0,busy=false;const selected=new Set();
 async function api(url,body,method=body?'POST':'GET'){
  const response=await fetch(url,{method,headers:body?{'Content-Type':'application/json','X-Plotline-Request':'1'}:{},body:body?JSON.stringify(body):undefined});
@@ -11,7 +11,8 @@ function safely(fn){return async event=>{event?.preventDefault();try{notice('');
 function element(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
 function lock(value){
  busy=value;for(const id of ['refresh','analyze','retry','history','scan-history','scan-file'])$(id).disabled=value;
- $('create-button').disabled=value||!selected.size;$('marker-slot').disabled=value||!Object.values(carousel?.slots||{}).some(usable);
+ $('create-button').disabled=value||!selected.size;
+ $('edit-all-pens').disabled=$('marker-slot').disabled=value||!Object.values(carousel?.slots||{}).some(usable);
  for(const button of $('pens').querySelectorAll('button'))button.disabled=value;
  for(const check of $('pens').querySelectorAll('input'))check.disabled=value||!usable(carousel?.slots[check.value]);
  $('apply').disabled=value||!report?.rows.some(r=>r.valid);
@@ -37,11 +38,12 @@ function setCarousel(next){
 }
 async function refresh(){setCarousel(await api('/api/carousel'));}
 async function edit(slot){
- if(busy)return;const next=structuredClone(carousel);lock(true);
- try{const pen=await editLoadedPen(next.slots[slot],slot);if(!pen)return;next.slots[slot]=pen;setCarousel(await api('/api/carousel',next,'PUT'));}
+ if(busy)return;lock(true);
+ try{const next=await editCarousel(carousel,slot);if(next)setCarousel(await api('/api/carousel',next,'PUT'));}
  catch(error){try{await refresh();}catch{}throw error;}
  finally{lock(false);}
 }
+$('edit-all-pens').onclick=safely(()=>edit('all'));
 async function history(){targets=await api('/api/calibrations');$('history').replaceChildren(new Option('Choose a sheet…',''));for(const t of targets)$('history').append(new Option(`${t.sheet_code} · ${new Date(t.created_at*1000).toLocaleString()}`,t.id));if(target)$('history').value=target.id;}
 function endpoint(t=target.id,s=scanId){return `/api/calibrations/${t}/scans/${s}`;}
 async function open(id){

@@ -17,6 +17,8 @@ try{
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='PUT'&&r.url().endsWith('/api/carousel'))writes.push(r.postDataJSON());});
  // A new installation must be able to record pens before creating any artwork.
  await page.goto(web+'/hpgl');
+ const editAll=page.getByRole('button',{name:'Edit all pens…',exact:true});
+ assert(await editAll.isDisabled(),'There are no loaded pens yet');
  await page.getByRole('button',{name:'Edit loaded pen — slot 3',exact:true}).click();
  assert.equal(await page.getByRole('tab').count(),0);
  assert.equal(await page.locator('#pens .ink-edit-slot').count(),8);
@@ -99,7 +101,9 @@ try{
  assert.equal(await page.getByLabel('Pen arrangement',{exact:true}).count(),0);
  assert(await page.locator('#match-loaded-pens').isHidden());assert(await page.locator('#choose-inks').isHidden());
  assert.equal(await page.locator('#pen-readiness').textContent(),'');
- inventory.slots[8]={state:'loaded',label:'Violet',color:'#800080',width_mm:.4,speed_cm_s:5,force:4};
+ inventory.slots[3]={...inventory.slots[2],state:'unavailable',label:'Dry'};
+ inventory.slots[4].width_mm=null;
+ inventory.slots[8]={state:'loaded',label:'Violet',color:'#800080',width_mm:.4123456789,speed_cm_s:5,force:3};
  inventory=await api('/api/carousel',inventory);
  await page.locator('#carousel-refresh').click();
  await page.waitForFunction(()=>[...document.querySelectorAll('.ink-loaded')].some(e=>e.querySelector('[data-slot="8"]')&&e.textContent.includes('Violet')));
@@ -109,5 +113,54 @@ try{
  assert.equal(await page.locator('.ink-dialog input[name=label]').inputValue(),'Violet');
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.equal(writes.length,5);assert.deepEqual(JSON.parse(await readFile(state+'/carousel.json')),inventory,'Inventory persisted on disk');
- assert.deepEqual(errors,[]);await writeFile(state+'/result.json',JSON.stringify({passed:true,writes,inventory}));console.log('PASS first-run and document-free carousel editing, refresh, closing last document, save/reload and mobile',state);
+ // Bulk editing works with no drawing open. Exercise mixed settings, an
+ // unknown width, a measured pen and a dry slot that still records a color.
+ const bulk=page.getByRole('dialog',{name:'Edit all loaded pens'});
+ const setting=key=>bulk.locator(`input[name=${key}]`),apply=bulk.locator('.ink-confirm');
+ async function commit(status=200){
+   const count=writes.length,reply=page.waitForResponse(r=>r.url().endsWith('/api/carousel')&&r.request().method()==='PUT');
+   await apply.click();assert.equal((await reply).status(),status);
+   await page.waitForFunction(()=>!document.getElementById('carousel-refresh').disabled);
+   assert.equal(writes.length,count+1,'One revision-checked write per confirmation');
+   return api('/api/carousel');
+ }
+ await editAll.click();
+ assert.match(await bulk.textContent(),/2, 4, 7, 8/);
+ assert.deepEqual(await bulk.locator('input,select').evaluateAll(nodes=>nodes.map(e=>e.name)),['width_mm','speed_cm_s','force']);
+ assert.equal(await setting('width_mm').getAttribute('placeholder'),'Mixed');
+ assert(await apply.isDisabled());
+ await setting('speed_cm_s').fill('5');assert(await apply.isDisabled(),'No change');
+ await setting('speed_cm_s').fill('11');
+ await page.screenshot({path:state+'/bulk-mobile.png'});
+ for(const [key,bad] of [['width_mm','0.001'],['speed_cm_s','61'],['force','1.5']]){
+   await setting(key).fill(bad);await apply.click();assert(await bulk.isVisible());
+   await setting(key).fill('');
+ }
+ await setting('force').fill('8');await page.keyboard.press('Escape');
+ await editAll.click();await setting('width_mm').fill('0.9');await bulk.getByRole('button',{name:'Cancel'}).click();
+ assert.equal(writes.length,5,'Invalid edits, Escape and Cancel leave the inventory untouched');
+ await editAll.click();await setting('speed_cm_s').fill('11');await setting('force').fill('5');
+ const expected=structuredClone(inventory);
+ for(const slot of [2,4,7,8])Object.assign(expected.slots[slot],{speed_cm_s:11,force:5});
+ expected.revision++;
+ inventory=await commit();assert.deepEqual(inventory,expected,'Unedited precision, colors, measurements, names and states survive');
+ // Another tab loads the remaining slots while this dialog is open.
+ await editAll.click();await setting('width_mm').fill('0.8');
+ for(const slot of [1,3,5,6])inventory.slots[slot]={...inventory.slots[2],label:'Pen '+slot,width_mm:.22};
+ inventory=await api('/api/carousel',inventory);
+ assert.deepEqual(await commit(409),inventory,'A stale bulk edit cannot overwrite another window');
+ assert.match(await page.locator('#notice').textContent(),/Carousel changed/);
+ await page.getByRole('button',{name:'Dismiss message',exact:true}).click();
+ await page.setViewportSize({width:1400,height:1000});
+ await editAll.click();assert.equal(await apply.textContent(),'Apply to 8 pens');
+ const settings={width_mm:.35678,speed_cm_s:9,force:6};
+ for(const [key,value] of Object.entries(settings))await setting(key).fill(String(value));
+ await page.screenshot({path:state+'/bulk.png'});
+ for(const pen of Object.values(inventory.slots))Object.assign(pen,settings);
+ inventory.revision++;
+ assert.deepEqual(await commit(),inventory);
+ await page.reload();await editAll.click();assert.equal(await setting('width_mm').getAttribute('placeholder'),'Keep 0.35678');
+ await page.keyboard.press('Escape');
+ assert.deepEqual(JSON.parse(await readFile(state+'/carousel.json')),inventory);
+ assert.deepEqual(errors,[]);await writeFile(state+'/result.json',JSON.stringify({passed:true,writes,inventory}));console.log('PASS individual and bulk carousel editing, conflicts, refresh, closing last document, save/reload and mobile',state);
 }catch(e){console.error(logs);throw e;}finally{await browser?.close();server.kill('SIGTERM');await new Promise(r=>server.once('exit',r));}

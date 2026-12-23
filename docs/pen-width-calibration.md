@@ -17,6 +17,10 @@ appearance when the editor is saved. Renaming an otherwise unchanged pen retains
 the measurement. For a same-color replacement, clear the old diameter and measured
 appearance when they are no longer applicable. Cancel leaves the inventory alone.
 
+For a set of matching pens, **Edit all pens…** updates diameter, speed or force
+for every loaded slot, including pens unchecked for measurement. Leave a field
+blank to keep each pen's value. The edit preserves colors and sample selections.
+
 Check **Measure** for the desired samples and choose a **Registration pen**.
 The registration pen draws the alignment marks, sheet ID and slot labels; it
 may be a loaded pen whose measurement box is unchecked. **Auto** shows and uses

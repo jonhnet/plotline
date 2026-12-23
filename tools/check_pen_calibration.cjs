@@ -32,6 +32,16 @@ const [base,out]=process.argv.slice(2);
   assert.deepEqual(await(await page.request.get(base+'/api/carousel')).json(),configured);
   for(const slot of [1,4,6,7,8])await page.getByRole('checkbox',{name:`Measure slot ${slot}`,exact:true}).uncheck();
   await page.locator('#marker-slot').selectOption('1');
+  // A carousel edit covers all loaded pens, independently of scan selection.
+  await page.getByRole('button',{name:'Edit all pens…'}).click();
+  await page.locator('dialog input[name=speed_cm_s]').fill('7');
+  await page.getByRole('button',{name:'Apply to 7 pens'}).click();
+  await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
+  for(const pen of Object.values(configured.slots))if(pen.state==='loaded')pen.speed_cm_s=7;
+  configured.revision++;
+  assert.deepEqual(await(await page.request.get(base+'/api/carousel')).json(),configured);
+  assert.equal(await page.locator('#marker-slot').inputValue(),'1');
+  assert.deepEqual(await page.locator('#pens input:checked').evaluateAll(checks=>checks.map(c=>c.value)),['2','5']);
   await page.screenshot({path:out+'/carousel-setup.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:out+'/carousel-mobile.png',fullPage:true});await page.setViewportSize({width:1440,height:1100});
   const create=data=>page.request.post(base+'/api/calibrations',{headers:{'X-Plotline-Request':'1'},data:{slots:[2,5],revision:configured.revision,...data}});

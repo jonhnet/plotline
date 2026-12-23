@@ -5,7 +5,7 @@ import {renderPreviewControls,migrateStudioStorage,stable,renderDocumentTabs,ren
 import {previewNavigation} from '/preview-navigation.js';
 import {sheetAngle,platenWidth,fitsPlaten,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
 import {replaceSourceRecipe} from '/pdf-recipe.js';
-import {revealInk,renderInkSets,nearest,equivalent,colorName,editLoadedPen,newInkId} from '/inksets.js';
+import {revealInk,renderInkSets,nearest,equivalent,colorName,editCarousel,newInkId} from '/inksets.js';
 for(const storage of [sessionStorage,localStorage])migrateStudioStorage(storage,'plotline-pdf-workspace');
 let carousel=null,inkMapping={},stylePages=[],rasterInks={},rasterScreenInks=[];
 const $ = (id) => document.getElementById(id);
@@ -397,10 +397,8 @@ function assignPdfPens(ids,slot) {
   return assignPdfOutput(ids,outputPen(pen,slot),slot);
 }
 async function editPhysicalPen(slot) {
-  const previous=carousel,pen=previous.slots[slot];
-  const updated=await editLoadedPen(pen,slot);
-  if(!updated)return;
-  const next=clone(previous);next.slots[slot]=updated;
+  const next=await editCarousel(carousel,slot);
+  if(!next)return;
   try{adoptCarousel(await api('/api/carousel',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)}));}catch(e){notice(e.message);}
 }
 function penIssues(){return activeEntry?unavailableSlots(activeEntry.recipe,sourceInks(),carousel):[];}

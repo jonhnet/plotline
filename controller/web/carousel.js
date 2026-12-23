@@ -1,4 +1,4 @@
-import {colorName, usable, matchPens, editLoadedPen, revealInk} from '/inksets.js';
+import {colorName, usable, matchPens, editCarousel, revealInk} from '/inksets.js';
 export {colorName,usable};
 export const widthLabel = width => width==null?'width unknown':`${Number(width.toFixed(3))} mm`;
 export const slotLabel = slot => !slot?'unassigned':slot.state==='empty'?'empty':`${slot.label||colorName(slot.color)} · ${widthLabel(slot.width_mm)}${slot.state==='unavailable'?' · unavailable':''}`;
@@ -13,9 +13,10 @@ export function carouselControls({api,writeOptions,current,changed,notice}) {
     if(!value||next.revision>value.revision){value=next;render();changed();}
   }
   async function edit(slot){
-    const original=structuredClone(value),pen=await editLoadedPen(original.slots[slot],slot);if(!pen)return;
-    original.slots[slot]=pen;saving=true;render();
-    try{value=await api('/api/carousel',{method:'PUT',...writeOptions(original)}).then(r=>r.json());}
+    if(saving||!value)return;
+    const next=await editCarousel(value,slot);if(!next)return;
+    saving=true;render();
+    try{value=await api('/api/carousel',{method:'PUT',...writeOptions(next)}).then(r=>r.json());}
     catch(e){notice(e.message);try{value=await api('/api/carousel').then(r=>r.json());}catch{}}
     finally{saving=false;render();changed();}
   }

@@ -1,6 +1,7 @@
 .inksets{--cap:46px;--column:80px;width:100%;box-sizing:border-box;min-width:0;color:inherit;font:13px/1.35 system-ui,sans-serif}
 .ink-toolbar,.ink-selection-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .ink-toolbar select{width:auto;max-width:100%;font:inherit}
+.ink-toolbar .ink-action:disabled{opacity:.45;cursor:default}
 .ink-selection-bar{padding:8px;border-radius:6px;background:#fff;border:1px solid #9fbbbd}
 .ink-row-label{font-size:12px;color:#64717b;margin:5px 0}
 .ink-scroll{width:100%;box-sizing:border-box;overflow-x:auto;max-width:calc(8.5 * var(--column));padding:4px 2px 9px;scrollbar-width:thin}
@@ -48,10 +49,12 @@
 .ink-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}.ink-dialog-head h2{font:600 18px system-ui;margin:0}
 .ink-dialog-body{font:14px/1.5 system-ui}.ink-dialog-body form{display:grid;gap:12px}.ink-dialog-body label{display:grid;gap:4px;font-size:13px}.ink-dialog-body input,.ink-dialog-body select{font:inherit;padding:6px;border:1px solid #abb8c0;border-radius:5px;box-sizing:border-box;max-width:100%}.ink-dialog-body input[type=color]{height:38px;width:100%}
 .ink-pen-editor[open]{display:flex;flex-direction:column;overflow:hidden;max-height:min(85vh,calc(100dvh - 24px))}
+.ink-all-pens{width:min(420px,calc(100vw - 32px))}.ink-all-pens .ink-dialog-actions button{padding-inline:12px}
 .ink-pen-editor .ink-dialog-head{flex:none}.ink-pen-editor .ink-dialog-body{min-height:0;overflow:auto;padding-right:4px}
-.ink-dialog-actions{display:flex;flex:none;justify-content:flex-end;gap:10px;padding-top:16px;margin-top:16px;border-top:1px solid #dce2e5;background:white}
+.ink-dialog-actions{display:flex;flex:none;justify-content:flex-end;gap:10px;padding-top:16px;margin-top:16px;border-top:1px solid #dce2e5}
 .ink-dialog-actions .ink-action{min-width:80px;min-height:40px;padding:8px 20px;font:600 14px system-ui;background:white;color:#263845}
 .ink-dialog-actions .ink-confirm{background:#203f38;color:white;border-color:#203f38}
+.ink-dialog-actions .ink-confirm:enabled:hover{background:#315948}
 .ink-dialog-actions .ink-action:focus-visible{outline:3px solid #348bd3;outline-offset:2px}
 .ink-selection-bar{display:grid;grid-template-columns:32px minmax(0,1fr) auto;position:sticky;top:0;z-index:2;box-sizing:border-box}.ink-selection-bar .pen-cap{--cap:32px;font-size:10px}.ink-selection-bar strong{font:600 12px/1.3 system-ui}.ink-selection-bar .ink-action{font-size:11px;padding:5px}.ink-selection-bar.ink-error{display:block}.ink-scroll-nav{position:sticky;bottom:0;background:white;z-index:2}.ink-add{padding-bottom:8px}.ink-add .ink-loaded{width:100%}
 

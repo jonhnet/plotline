@@ -64,18 +64,38 @@ export function modal(title,{closable=true}={}) {
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   dialog.showModal();return {dialog,body};
 }
+function penEditor(slot,title,confirm='OK') {
+  const {dialog,body}=modal(title,{closable:false}),form=element('form');
+  dialog.classList.add('ink-pen-editor');dialog.setAttribute('aria-label',title);
+  form.id='loaded-pen-form-'+slot;body.append(form);
+  const actions=element('div',null,'ink-dialog-actions'),cancel=button('Cancel',()=>dialog.close()),save=button(confirm,null,'ink-action ink-confirm');
+  save.type='submit';save.setAttribute('form',form.id);actions.append(cancel,save);dialog.append(actions);
+  return {dialog,form,save};
+}
+function penSettings(form,pen) {
+  const fields={};
+  for(const [key,title,min,max,step] of [
+    ['width_mm','Diameter · mm',.01,5,'any'],
+    ['speed_cm_s','Speed · cm/s',1,60,1],
+    ['force','Force · 1–8',1,8,1],
+  ]){
+    const label=element('label',title),input=element('input');
+    Object.assign(input,{type:'number',name:key,min,max,step,value:pen?.[key]??'',required:!!pen&&key!=='width_mm'});
+    label.append(input);form.append(label);fields[key]=input;
+  }
+  return fields;
+}
 export function editLoadedPen(pen,slot) {
   return new Promise(resolve=>{
-    const {dialog,body}=modal(`Loaded pen — slot ${slot}`,{closable:false}),form=element('form'),fields={};
-    dialog.classList.add('ink-pen-editor');form.id='loaded-pen-form-'+slot;
+    const {dialog,form}=penEditor(slot,`Loaded pen — slot ${slot}`),fields={};
     const status=element('select');status.append(new Option('Loaded','loaded'),new Option('Empty','empty'),new Option('Unavailable · broken or dry','unavailable'));status.value=pen.state;
     const stateLabel=element('label','Status');stateLabel.append(status);form.append(stateLabel);
-    for(const [key,title,type] of [['label','Name','text'],['color','Design color','color'],['width_mm','Diameter · mm','number'],['speed_cm_s','Speed · cm/s','number'],['force','Force · 1–8','number']]){
+    for(const [key,title,type] of [['label','Name','text'],['color','Design color','color']]){
       const label=element('label',title),input=element('input');input.type=type;input.name=key;input.value=pen[key]??(type==='color'?'#000000':'');
-      if(type==='number'){input.min=key==='width_mm'?'.01':'1';input.max=key==='width_mm'?'5':key==='force'?'8':'60';input.step=key==='width_mm'?'any':'1';input.required=key!=='width_mm';}
       if(type==='text')input.maxLength=80;
       label.append(input);form.append(label);fields[key]=input;
     }
+    Object.assign(fields,penSettings(form,pen));
     fields.label.placeholder='Black, cyan, magenta… or K R G B C M Y';
     fields.label.oninput=()=>{const name=fields.label.value.trim().toLowerCase(),c=colors[({k:'black',r:'red',g:'green',b:'blue',c:'cyan',m:'magenta',y:'yellow'})[name]||name];if(c)fields.color.value=c;if(status.value==='empty'&&fields.label.value.trim())status.value='loaded';};
     fields.color.oninput=()=>{if(status.value==='empty')status.value='loaded';};
@@ -84,8 +104,6 @@ export function editLoadedPen(pen,slot) {
       const appearance=element('div',null,'ink-toolbar'),swatch=cap({...pen,color:measured},null,'Measured appearance '+measured);
       appearance.append(swatch,element('span','Measured appearance '+measured),button('Clear measurement',()=>{measured=null;appearance.remove();}));form.append(appearance);
     }
-    const actions=element('div',null,'ink-dialog-actions'),cancel=button('Cancel',()=>dialog.close()),save=button('OK',null,'ink-action ink-confirm');
-    save.type='submit';save.setAttribute('form',form.id);actions.append(cancel,save);dialog.append(actions);
     form.onsubmit=e=>{
       e.preventDefault();
       const color=status.value==='empty'?null:fields.color.value;
@@ -93,7 +111,50 @@ export function editLoadedPen(pen,slot) {
       const keepMeasurement=color?.toLowerCase()===pen.color?.toLowerCase()&&status.value===pen.state&&status.value!=='empty';
       resolve({state:status.value,label:fields.label.value.trim(),color,measured_color:keepMeasurement?measured??null:null,width_mm:fields.width_mm.value===''?null:Number(fields.width_mm.value),speed_cm_s:Number(fields.speed_cm_s.value),force:Number(fields.force.value)});dialog.close();
     };
-    body.append(form);dialog.addEventListener('close',()=>resolve(null),{once:true});
+    dialog.addEventListener('close',()=>resolve(null),{once:true});
+  });
+}
+// Return one proposed inventory with the revision the operator actually saw.
+// Only the owning Studio submits it, using the usual revision-checked PUT.
+export async function editCarousel(carousel,slot) {
+  const next=structuredClone(carousel);
+  if(slot!=='all'){
+    const pen=await editLoadedPen(next.slots[slot],slot);
+    if(!pen)return null;
+    next.slots[slot]=pen;
+    return next;
+  }
+  const slots=Object.keys(next.slots).filter(id=>usable(next.slots[id]));
+  if(!slots.length)return null;
+  const pens=slots.map(id=>next.slots[id]);
+  return new Promise(resolve=>{
+    const {dialog,form,save}=penEditor(slot,'Edit all loaded pens',`Apply to ${pens.length} pen${pens.length===1?'':'s'}`);
+    dialog.classList.add('ink-all-pens');
+    const help=element('div',`Loaded slots · ${slots.join(', ')}`);
+    help.id='loaded-pen-help';
+    help.append(element('div','Leave fields blank to keep individual settings.'));
+    dialog.setAttribute('aria-describedby',help.id);
+    form.append(help);
+    const fields=penSettings(form);
+    for(const [key,input] of Object.entries(fields)){
+      const first=pens[0][key];
+      input.placeholder=pens.every(pen=>pen[key]===first)?`Keep ${first??'unknown'}`:'Mixed';
+    }
+    const changes=()=>Object.entries(fields).filter(([key,input])=>
+      input.value!==''&&pens.some(pen=>pen[key]!==input.valueAsNumber));
+    save.disabled=true;
+    form.oninput=()=>{save.disabled=!changes().length;};
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const edits=changes();
+      if(!edits.length)return;
+      for(const [key,input] of edits){
+        for(const pen of pens)pen[key]=input.valueAsNumber;
+      }
+      resolve(next);dialog.close();
+    };
+    dialog.addEventListener('close',()=>resolve(null),{once:true});
+    fields.width_mm.focus();
   });
 }
 // Grouping only affects presentation. Every source ID retains its own mapping.
@@ -229,6 +290,12 @@ export function renderInkSets(host,options) {
     else{
       if(!roleLabels&&allowOrder){const order=element('select');order.setAttribute('aria-label','Pen arrangement');order.append(new Option('By carousel slot','mapped'),new Option('Document order','document'));order.value=host.dataset.inkOrder||'mapped';order.onchange=()=>{host.dataset.inkOrder=order.value;host.dataset.inkPage='0';panel=null;draw();};toolbar.append(order);}
       if(onRefresh)toolbar.append(button('Refresh carousel',onRefresh));
+      if(onEditSlot){
+        const edit=button('Edit all pens…',()=>onEditSlot('all'));
+        edit.disabled=!Object.values(carousel?.slots||{}).some(usable);
+        edit.title=edit.disabled?'Load a pen first':'Set diameter, speed or force for every loaded pen';
+        toolbar.append(edit);
+      }
     }
     (selected?host:toolbarHost||host).append(toolbar);
     if(error){const message=element('p',error,'ink-selection-bar ink-error');message.setAttribute('role','alert');host.append(message);}
