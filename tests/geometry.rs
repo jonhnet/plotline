@@ -112,6 +112,58 @@ fn footprint_not_just_centerline_is_clipped() -> Result<()> {
 }
 
 #[test]
+fn raster_footprints_respect_clips_and_holes_in_both_audits() -> Result<()> {
+    let input = page(vec![
+        Event::ClipFill {
+            path: rect(5., 5., 90., 90.),
+            matrix: I,
+            even_odd: false,
+        },
+        Event::RasterPaths {
+            path: rect(0., 0., 100., 100.),
+            matrix: I,
+            color: [0.; 3],
+            lines: vec![
+                vec![[10., 10.], [90., 10.]],
+                // The bounds enclose the white hole, but the path misses it.
+                vec![[20., 20.], [80., 20.], [80., 80.]],
+                // The box overlaps the corner. The round cap fits.
+                vec![[20., 30.], [39.2, 39.2]],
+            ],
+        },
+        Event::PopClip,
+        fill(rect(40., 40., 20., 20.), [1.; 3]),
+    ]);
+    let p = plan::compile(
+        &input,
+        Settings {
+            pen_width: 2.,
+            ..Settings::default()
+        },
+    )?;
+    assert_eq!(p.paths.len(), 3);
+    let (hpgl, expected) = hpgl::encode(&p)?;
+    let (decoded, _) = hpgl::readback(&p, &hpgl, &expected)?;
+    let (planned, checked, _) = p.verify_path_pair(&p.paths, &decoded)?;
+    assert_eq!(planned[0].outside_allowed_area_pt2, 0.);
+    assert_eq!(checked[0].outside_allowed_area_pt2, 0.);
+
+    for points in [
+        vec![[5.5, 10.], [90., 10.]],              // cap crosses the clip
+        vec![[20., 50.], [39.5, 50.]],             // cap reaches later paint
+        vec![[20., 50.], [80., 50.]],              // ends clear, crosses the hole
+        vec![[20., 20.], [50., 39.5], [80., 20.]], // join reaches the hole
+        vec![[20., 20.], [f64::NAN, 20.], [30., 20.]],
+    ] {
+        let mut bad = decoded.clone();
+        bad[0].points = points;
+        assert!(p.verify_paths(&bad).is_err());
+        assert!(p.verify_path_pair(&p.paths, &bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn winding_and_evenodd_differ_for_same_orientation_nested_rings() -> Result<()> {
     let mut path = rect(10., 10., 80., 80.);
     path.extend(rect(30., 30., 40., 40.));

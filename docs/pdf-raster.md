@@ -161,9 +161,10 @@ images and repeated image objects. Color conversion uses MuPDF's rendering
 parameters. Identical decoded pixels share a lossless PPM within one conversion.
 The local distribution Python runs `raster_lab.pdf_render`; OpenCV's build is
 checked to exclude proprietary Intel IPP and non-free algorithms. Paths return
-as numeric NumPy arrays, without a second large JSON transport. Preview-mode
-PPM/array intermediates are deleted after transfer; full diagnostic mode retains
-them. The original PDF is always retained.
+as numeric NumPy arrays. The PDF worker writes coordinate slices directly
+into the converter's event file, avoiding millions of temporary Python lists.
+Preview mode deletes PPM and array intermediates after transfer. Full
+diagnostic mode retains them. The original PDF is always retained.
 
 The PDF worker disables PyMuPDF 2.0's automatic ONNX layout/OCR helper imports;
 native paint extraction and raster screening do not use that model. Worker
@@ -189,10 +190,14 @@ clipping centerlines. The existing continuity pass preserves deliberate raster
 gaps instead of inventing new connectors.
 
 Both planned and decoded HPGL strokes receive an independent finite-footprint
-containment audit. Raster checks operate per stroke: containing every footprint
-also contains their union, avoiding a costly union of a whole screen. Raster
-reports say `coverage_kind: image_footprint`; union-area diagnostics are `null`,
-and raster regions are excluded from solid-paint missing-detail summaries.
+containment audit. For each screen stroke the verifier expands the path bounds
+by the pen radius, rounding outwards. If the allowed region covers the entire
+rectangle, it also contains the round tips, joins and every point in between.
+Otherwise the verifier checks the buffered stroke against that region, including
+holes, original clips and later paint. This checks the whole screen without
+constructing the union of millions of segments. Raster reports use
+`coverage_kind: image_footprint` and leave union-area diagnostics `null`.
+Raster regions stay out of solid-paint missing-detail summaries.
 These checks prove clipping/placement properties, not photographic fidelity.
 Mileage is attributed to image occurrence and channel. Logical preview displays
 the image's pen interpretation; Original PDF retains the source-color reference.

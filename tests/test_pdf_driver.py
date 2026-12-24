@@ -134,15 +134,27 @@ class PdfDriverTests(unittest.TestCase):
         with self.assertRaises(ValueError):write_json(compact,{'coordinate':float('nan')},compact=True)
 
     def test_fast_json_keeps_null_unicode_and_rejects_all_nonfinite_numbers(self):
+        import numpy as np
         output=self.root/'fast.json'
         value={'label':'null Ω','optional':None,'coordinates':[-0.0,1.2345678901234567,1e-200],7:True}
         write_json(output,value,compact=True)
         self.assertEqual(json.loads(output.read_bytes()),json.loads(json.dumps(value,allow_nan=False)))
         before=output.read_bytes()
         for number in [float('nan'),float('inf'),float('-inf')]:
-            for bad in [{'nested':[None,{'matrix':[1,number]}]}, {number:'bad key'}]:
+            for bad in [{'nested':[None,{'matrix':[1,number]}]}, {number:'bad key'},
+                        {'lines':[np.array([[1.,2.],[3.,number]])]}]:
                 with self.assertRaises(ValueError):write_json(output,bad,compact=True)
                 self.assertEqual(output.read_bytes(),before)
+
+    def test_raster_array_views_keep_the_same_coordinate_bytes(self):
+        import numpy as np
+        points=np.array([[-0.,1.2345678901234567],[0.1,3.],[2.,1e-200],[0.125,15.75]])
+        lines=[points[:2],points[2:]]
+        output=self.root/'raster.json'
+        write_json(output,{'lines':[path.tolist() for path in lines]},compact=True)
+        expected=output.read_bytes()
+        write_json(output,{'lines':lines},compact=True)
+        self.assertEqual(output.read_bytes(),expected)
 
     def test_preview_and_full_artifacts_match_and_summary_matches_independent_aggregation(self):
         full=self.root/'full';full.mkdir()

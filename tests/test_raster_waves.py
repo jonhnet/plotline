@@ -13,6 +13,21 @@ class WaveTests(unittest.TestCase):
     def setUp(self):
         self.recipes=[r for r in json.loads(Path('raster_lab/experiments.json').read_text()) if r['method']=='wave']
 
+    def test_batched_wave_segments_match_scalar_clipping_and_rounding(self):
+        drawing = e.Drawing(40., 25., .367, {})
+        rng = np.random.default_rng(73)
+        # Include exact half-thousandths, rounded duplicates, and excursions
+        # through several edges of the inset pen rectangle.
+        points = np.array([[1.0625, 2.1875], [1.062501, 2.187499],
+                           [1.0625, 2.1875], [45, 5], [44, 7], [-2, 8],
+                           [5, -1], [10, 14], [12, 26]], dtype=np.float32)
+        paths = [points, np.tile(points, (10, 1))]
+        for n in (31, 32, 33, 3000):
+            paths.append(rng.uniform([-2, -2], [42, 27], (n, 2)).astype(np.float32))
+        for minimum in (.1, 15.):
+            reference = e.finish_paths([p.tolist() for p in paths], drawing, minimum)
+            self.assertEqual(e.finish_paths(paths, drawing, minimum), reference)
+
     def test_phase_is_integrated_continuously_across_frequency_changes(self):
         f=np.r_[np.ones(30)*.1,np.ones(30)*1.2]
         p=integrate_phase(f,.05,initial=.8)

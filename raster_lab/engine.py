@@ -151,6 +151,33 @@ def path_length(points):
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:]))
 
 
+def _rounded_segment(a, b, bounds):
+    clipped = clip_segment(a, b, bounds)
+    if clipped:
+        return [[round(v, 3) for v in p] for p in clipped]
+
+
+def _rounded_segments(points, bounds):
+    # OpenCV wave paths often have thousands of vertices and need clipping
+    # only where they enter or exit the sheet. Keep short runs scalar.
+    if isinstance(points, np.ndarray):
+        if points.dtype == np.float32 and len(points) >= 32:
+            xy = points.astype(np.float64)
+            inside = ((xy >= bounds[:2]) & (xy <= bounds[2:])).all(axis=1)
+            # A segment between two interior points stays in the inset.
+            # Preserve even the scalar clipper's endpoint arithmetic.
+            exact = (xy[:-1] + np.diff(xy, axis=0) == xy[1:]).all(axis=1)
+            # Multiplying float32 inputs by 1000 is exact in float64, so
+            # ties round the same way as Python round(value, 3).
+            rounded = xy.round(3).tolist()
+            segments = list(zip(rounded, rounded[1:]))
+            for i in np.flatnonzero(~(inside[:-1] & inside[1:] & exact)):
+                segments[i] = _rounded_segment(xy[i].tolist(), xy[i+1].tolist(), bounds)
+            return segments
+        points = points.tolist()
+    return (_rounded_segment(a, b, bounds) for a, b in zip(points, points[1:]))
+
+
 def finish_paths(paths, drawing, minimum):
     result = []
     # Reserve additional rounding clearance for the three-decimal SVG paths.
@@ -158,10 +185,9 @@ def finish_paths(paths, drawing, minimum):
     bounds = (r, r, drawing.width_mm - r, drawing.height_mm - r)
     for points in paths:
         current = []
-        for a, b in zip(points, points[1:]):
-            clipped = clip_segment(a, b, bounds)
+        for clipped in _rounded_segments(points, bounds):
             if clipped:
-                c, d = ([round(v, 3) for v in p] for p in clipped)
+                c, d = clipped
                 if current and current[-1] != c:
                     if path_length(current) >= minimum:
                         result.append(current)

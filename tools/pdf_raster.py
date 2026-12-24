@@ -64,7 +64,9 @@ def generate(events, device, affine, inks, output, progress_file, context, *, ke
                 color=ink.get('measured_color_srgb') or ink['color_srgb']
                 channels.append(dict(kind='raster_paths',path=quad,matrix=[1,0,0,1,0,0],
                     color=[int(color[i:i+2],16)/255 for i in (1,3,5)],
-                    lines=[points[a:b].tolist() for a,b in zip(offsets[:-1],offsets[1:])],
+                    # Keep contiguous float64 views until the event writer.
+                    # A dense screen can have millions of coordinate pairs.
+                    lines=[points[a:b] for a,b in zip(offsets[:-1],offsets[1:])],
                     ink_id=ink_id,source=f'raster/image-{item["event"]}/{role}'))
         outputs[item['event']]=channels
     if not keep_intermediates:

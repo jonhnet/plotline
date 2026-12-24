@@ -40,16 +40,20 @@ def write_json(path, value, *, compact=False):
     if not compact:
         path.write_text(json.dumps(value, allow_nan=False, indent=2) + '\n')
         return
-    encoded = orjson.dumps(value, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_APPEND_NEWLINE)
+    encoded = orjson.dumps(value, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_APPEND_NEWLINE |
+                           orjson.OPT_SERIALIZE_NUMPY)
     # orjson encodes NaN/Infinity as null. Preserve allow_nan=False, without a
     # Python walk of millions of coordinates on the normal finite/null-free path.
     # A legitimate null (or "null" in text) can trigger this slower validation;
     # only non-finite numbers fail. Validate before touching the destination.
     if b'null' in encoded:
+        import numpy as np
         pending = [value]
         while pending:
             item = pending.pop()
             if isinstance(item, float) and not math.isfinite(item):
+                raise ValueError('Non-finite number in JSON')
+            if isinstance(item, (np.ndarray, np.number)) and not np.isfinite(item).all():
                 raise ValueError('Non-finite number in JSON')
             if isinstance(item, dict):
                 pending.extend(item.keys()); pending.extend(item.values())
@@ -466,7 +470,7 @@ def convert(pdf, intent, directory, converter, *, artifacts='preview'):
             warning=[f'{count} × {message}' for message,count in device.warnings.items()]
             # Only serialized inputs are needed by the child. Release the large
             # coordinate graph before GEOS starts allocating its own geometry.
-            del events,prepared,probe,device
+            del events,prepared,probe,device,raster_outputs
         environment={**os.environ,'PLOTLINE_PROGRESS_FILE':str((directory/'progress.json').resolve()),
                      'PLOTLINE_PROGRESS_CONTEXT':json.dumps(context)}
         with (output/'converter.log').open('w') as log:

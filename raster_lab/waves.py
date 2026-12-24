@@ -160,7 +160,7 @@ def wave_paths(channel, drawing, angle, recipe, attention=None):
                 continue
             simple = cv2.approxPolyDP(points[start:end].astype(np.float32), .02, False).reshape(-1, 2)
             if len(simple) > 1:
-                paths.append(simple.tolist())
+                paths.append(simple)
     return finish_paths(paths, drawing, recipe['min_length_mm'])
 
 

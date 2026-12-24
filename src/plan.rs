@@ -1258,6 +1258,50 @@ pub fn resolve_visibility(paints: &mut [Paint], stats: &mut CompileStats) -> Res
     crate::visibility::resolve(paints, stats, true)
 }
 
+fn verify_raster_paths(paint: &Paint, paths: &[&PenPath]) -> Result<f64> {
+    // A union cannot escape if every constituent footprint is
+    // contained. Keep the finite-pen audit independent of the
+    // centerline clipping pass without globally unioning screens.
+    let prepared = geos::PreparedGeometry::new(&paint.allowed)?;
+    let radius = paint.pen_width / 2.;
+    let mut outside_sum = 0.;
+    for path in paths {
+        ensure!(
+            path.points.iter().flatten().all(|v| v.is_finite()),
+            "Non-finite raster coordinate"
+        );
+        let line = g::line(&path.points)?;
+        // Every round cap, join and segment lies within the
+        // line's bounds expanded by the pen radius. Round the
+        // box outwards and test the whole box against the real
+        // allowed region, including holes and later paint.
+        let extent = line.get_extent()?;
+        let bounds = Geometry::create_rectangle(
+            (extent[0] - radius).next_down(),
+            (extent[1] - radius).next_down(),
+            (extent[2] + radius).next_up(),
+            (extent[3] + radius).next_up(),
+        )?;
+        if prepared.covers(&bounds)? {
+            continue;
+        }
+        // A box overlapping a boundary is inconclusive.
+        let footprint = g::round_buffer(&line, radius)?;
+        let outside = if prepared.covers(&footprint)? {
+            0.
+        } else {
+            footprint.difference(&paint.allowed)?.area()?
+        };
+        outside_sum += outside;
+        ensure!(
+            outside_sum <= 1e-7,
+            "Raster paint {} pen footprint escapes by {outside} pt²",
+            paint.id
+        );
+    }
+    Ok(outside_sum)
+}
+
 impl Plan {
     pub fn verify_paths(&self, paths: &[PenPath]) -> Result<Vec<PaintReport>> {
         self.verify_paths_with_progress(paths, "Checking pen footprints")
@@ -1362,26 +1406,7 @@ impl Plan {
                     ..self.settings
                 };
                 let (ink, outside, outside_allowed) = if paint.is_raster {
-                    // A union cannot escape if every constituent footprint is
-                    // contained. Keep the finite-pen audit independent of the
-                    // centerline clipping pass without globally unioning screens.
-                    let prepared = geos::PreparedGeometry::new(&paint.allowed)?;
-                    let mut outside_sum = 0.;
-                    for path in selected.iter() {
-                        let footprint =
-                            g::round_buffer(&g::line(&path.points)?, settings.pen_width / 2.)?;
-                        let outside = if prepared.covers(&footprint)? {
-                            0.
-                        } else {
-                            footprint.difference(&paint.allowed)?.area()?
-                        };
-                        outside_sum += outside;
-                        ensure!(
-                            outside_sum <= 1e-7,
-                            "Raster paint {} pen footprint escapes by {outside} pt²",
-                            paint.id
-                        );
-                    }
+                    let outside_sum = verify_raster_paths(paint, selected)?;
                     (None, outside_sum, outside_sum)
                 } else {
                     let ink = g::union(
