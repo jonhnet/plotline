@@ -20,10 +20,10 @@ export function lab(hex) {
   const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
   return [.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s];
 }
-export function nearest(ink,pens) {
+export function nearest(ink,pens,{lightness=1}={}) {
   const a=lab(colorOf(ink));
   return [...pens].sort((x,y)=>{
-    const distance=p=>Math.hypot(...lab(colorOf(p)).map((v,i)=>v-a[i]));
+    const distance=p=>Math.hypot(...lab(colorOf(p)).map((v,i)=>(v-a[i])*(i===0?lightness:1)));
     const dc=distance(x)-distance(y);
     return Math.abs(dc)>1e-9?dc:Math.abs((x.width_mm??10)-(ink.width_mm??0))-Math.abs((y.width_mm??10)-(ink.width_mm??0));
   })[0];
@@ -193,7 +193,7 @@ let activeTray=null;
 // lives only here, and is discarded when the owning document rerenders.
 export function renderInkSets(host,options) {
   host._inkTray?.dispose();
-  const {inks=[],carousel,mapping={},targets=penTargets(carousel),roleLabels=false,title='Document inks',onAssign,onCustom,onEditSlot,onRefresh,
+  const {inks=[],carousel,mapping={},targets=penTargets(carousel),roleLabels=false,title='Document inks',onAssign,onCustom,onEditSlot,onRefresh,nearestPen=nearest,
     included,onInclude,isAccepted=()=>false,acceptedLabel='accepted',reviews=[],reviewHost,targetIssue=t=>t.slot&&!usable(t.ink)?'This slot is empty or unavailable.':'',customSeed,hideEmptyCustomTargets=false,allowOrder=true,toolbarHost,showSources=true}=options;
   const members=i=>i.members||[i],all=inks.flatMap(members),targetOf=i=>mapping[i.id]??0;
   let selected=null,panel=null,editor=false,working=false,error='',scrim=null,frame=0,disposed=false,toolbar=null;
@@ -243,7 +243,7 @@ export function renderInkSets(host,options) {
     if(activeTray&&activeTray!==api)activeTray.cancel();activeTray=api;document.body.classList.add('ink-mapping-active');selected=values;panel=null;editor=false;error='';draw();
     host.querySelector('.ink-selection-bar')?.scrollIntoView({block:'nearest'});
     const available=targets.filter(t=>t.ink&&!targetIssue(t)),loaded=available.filter(t=>t.slot),choices=loaded.length?loaded:available;
-    const nearestInk=nearest(values[0],choices.map(t=>t.ink)),suggestion=choices.find(t=>t.ink===nearestInk);
+    const nearestInk=nearestPen(values[0],choices.map(t=>t.ink)),suggestion=choices.find(t=>t.ink===nearestInk);
     const destination=[...host.querySelectorAll('.ink-loaded .pen-cap[data-target]')].find(e=>e.dataset.target===String(suggestion?.id));
     destination?.scrollIntoView({block:'nearest',inline:'center'});destination?.focus({preventScroll:true});shade();
   }

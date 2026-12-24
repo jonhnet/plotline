@@ -27,16 +27,31 @@ documents lazily regenerate the versioned preview without changing their saved
 source, inspection or settings. Earlier immutable conversion previews retain
 their original rendering until a new conversion is requested.
 
-In PDF Studio, open **Images & effects → Raster images → Draw with pens**.
-A dedicated **Images & effects** section sits alongside **Fills & strokes**,
-always expanded. A fresh image PDF shows an inline prompt when
-Raster images is still **Require a decision**. Preview reports the specific
-choice needed, including for older saved failures that said only `raster image:`.
-This interprets opaque PDF images locally; existing PDF paths and text keep their
-vector route. Generate a preview, then use **Prepare plot →** to make an HPGL
-Studio draft. Receiving, converting and preparing do not start physical plotting.
+## Preview a page with images
 
-The controls are:
+1. For a multi-page PDF, click the page number over the preview. Choose a
+   thumbnail or use the arrow keys and Enter. Each page keeps its placement.
+2. Click **Review images…** above Preview to reach **Images & effects**.
+   Set **Raster images** to **Draw with pens**. If you leave **Require a
+   decision** selected, Preview points you back to this choice.
+3. Click **Image pens…** beside the preview message, then **Match closest pens**.
+   The **Match missing pens** shortcut under **Screen inks** does the same
+   job. For manual control, select a channel such as **Cyan** and click the
+   pen you want in the drawer. You can also start from a channel in the sidebar.
+4. Click **Preview pen strokes**. If this button is disabled, look above it
+   for the reason and a shortcut to the relevant controls, or hover for details.
+   When the preview finishes, **Open plot ↗** takes you to the HPGL Studio
+   draft. Only the selected page is converted. Physical plotting requires a
+   separate **Plot** action.
+
+Matching fills missing or unavailable channels in one undoable edit. It keeps
+your other choices. Once all channels have pens, **Rematch all image pens**
+explicitly replaces those choices. Matching uses loaded, nonwhite pens with
+known diameters. One pen can serve several channels. Turquoise can stand in
+for cyan and keeps its real name, swatch and diameter. Image assignments leave
+the document's vector ink map and carousel inventory alone.
+
+## Image controls
 
 - **Screening:** independently enable AM/FM shading with longitudinal error
   diffusion in the lightest tones.
@@ -55,22 +70,16 @@ The controls are:
   (joined fill). Choose ink shapes explicitly for monochrome line-art comics.
   The neutral-mask experiment is not a user-facing option. Off disables recovered
   black marks; K/CMYK screening may still use black.
-- **Channel pens:** for Auto/K/CMY/CMYK, assign each needed role to a document pen or a loaded slot.
-  C can use turquoise. The displayed name, swatch and diameter remain the actual
-  material. No inventory entries are fabricated or rewritten. Missing required
-  assignments fail with an actionable error instead of silently substituting ink.
-  Selected pens needs no CMY role assignments; a K-role assignment is needed only
-  when black recovery is enabled. Screening and black recovery remain independent.
+- **Image pens** assigns each required channel to a loaded slot or an existing
+  document ink. With **Auto**, match all four channels to cover mixed pages.
+  If you assign only black for a monochrome page and the converter encounters
+  color, the status names the additional pens needed.
 
-**Use loaded pens** selects the screening palette. When **Black treatment** is
-Contrast strokes or Ink shapes, also choose **Black treatment pen** below it.
-This is an explicit document-ink assignment, not a lookup for a pen named K or
-Black. Any loaded pen name works; switching Black treatment to Off removes that
-requirement for Selected pens and CMY. K/CMYK screening still needs its black
-channel pen. Missing required assignments are explained beside the controls and
-block Preview/Prepare before submitting work. API validation returns the same
-operator guidance without exposing a Python traceback. Calibration updates to
-a selected slot's width preserve its role assignment.
+**Use loaded pens** selects the screening palette for **Selected pens**.
+When **Black treatment** is Contrast strokes or Ink shapes, also assign
+**Black** in **Image pens**. Setting the treatment to Off removes that
+requirement for Selected pens and CMY. K and CMYK screening still need black.
+Calibration updates to a selected slot's width preserve its role assignment.
 
 The current choices apply to all images on the converted page. A document can
 retain these choices as a saved recipe, undo edits, restore after browser reload,
@@ -208,8 +217,10 @@ cargo test
 node controller/scripts/pdf-raster-smoke.mjs
 ```
 
-The browser check uses isolated state and no hardware connection. It exercises
-role assignments, control persistence, undo, preview staleness, CMYK, all eight
+The browser check uses isolated state and no hardware connection. Set
+`PLOTLINE_BROWSER=firefox` to run it in Firefox. It exercises missing-pen
+guidance, manual assignment, automatic matching, undo, preview staleness,
+control persistence, CMYK, all eight
 selected pens, live diameter changes, unavailable slots, ink-only joined fill,
 legacy renamed/swapped pen snapshots, duplicate slot aliases, and preparation
 of an HPGL draft. The mixed PDF fixture checks

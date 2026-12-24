@@ -1,11 +1,11 @@
 import {bindPaperUnits,onPaperUnitChange,paperSize,paperLength,readPaperField,writePaperField} from '/paper-units.js';
 import {studioNavigation,openStudio,sourceLinks} from '/studio-navigation.js';
-import {usablePen,outputSlot,entrySources,resolveRecipePens,slotMaterial,unavailableSlots,recipeKey,screenPenChoices,rasterRoles,rasterRoleLabel,rasterAssignmentIssue} from '/pdf-pens.js';
+import {usablePen,outputSlot,entrySources,resolveRecipePens,slotMaterial,unavailableSlots,recipeKey,screenPenChoices,rasterChannels,rasterRoleLabel,rasterAssignmentIssue,closestImagePen} from '/pdf-pens.js';
 import {renderPreviewControls,migrateStudioStorage,stable,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,editHistory,renderStudioProgress,wireStudioTrays,studioNotice as notice} from '/studio.js';
 import {previewNavigation} from '/preview-navigation.js';
 import {sheetAngle,platenWidth,fitsPlaten,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
 import {replaceSourceRecipe} from '/pdf-recipe.js';
-import {revealInk,renderInkSets,nearest,equivalent,colorName,editCarousel,newInkId} from '/inksets.js';
+import {revealInk,renderInkSets,penTargets,nearest,equivalent,colorName,editCarousel,newInkId} from '/inksets.js';
 for(const storage of [sessionStorage,localStorage])migrateStudioStorage(storage,'plotline-pdf-workspace');
 let carousel=null,inkMapping={},stylePages=[],rasterInks={},rasterScreenInks=[];
 const $ = (id) => document.getElementById(id);
@@ -289,6 +289,35 @@ function previewKey(intent, index) {
   }
   return JSON.stringify(canonical(value));
 }
+// Keep the disabled button, visible status and its corrective action in sync.
+// Current choices take precedence over an earlier conversion's error message.
+function previewProblem(){
+  if(doc?.status!=='ready'||!sourcePage())return null;
+  const paper=paperLoadingIssue();
+  if(paper)return {text:paper,target:'paper'};
+  if($('raster').value==='dither'){
+    const settings=rasterRoleSettings(),channels=imageChannels(),issue=rasterIssue(channels);
+    if(issue&&!channels.length)return {text:issue,target:'raster-screening'};
+    const missing=channels.filter(c=>c.unavailable||c.required&&c.missing);
+    if(missing.length){
+      const names=missing.map(c=>c.label.toLowerCase()).join(', ');
+      const auto=settings.screening&&settings.palette==='auto';
+      const text=auto&&channels.every(c=>c.missing)?'Assign K for black and C, M, Y for color images.':
+        auto&&settings.black_treatment==='off'&&!autoChannelFailure()&&!channels.some(c=>c.unavailable)?'Choose K for monochrome or C, M, Y for color.':
+        missing.length===1?`Choose a pen for ${names} (${missing[0].id}).`:'Assign pens for '+names+'.';
+      return {text,target:'images',detail:issue+' Open Image pens to match the closest loaded colors.'};
+    }
+    if(settings.screening&&settings.palette==='selected'){
+      if(!availablePens().length)return {text:'Load a screening pen with a known diameter.',target:'document'};
+      if(!rasterScreenInks.length)return {text:'Select at least one screening pen.',target:'raster-loaded-pens'};
+      if(screenIssues().length)return {text:'Replace unavailable screening pens.',target:'raster-loaded-pens'};
+    }
+  }
+  const slots=penIssues();
+  if(slots.length)return {text:`Check pen${slots.length===1?'':'s'} in slot${slots.length===1?'':'s'} ${slots.join(', ')}.`,
+    detail:'Load a colored pen with a known diameter or remap the affected document inks.',target:'document'};
+  return null;
+}
 function updateGeneration() {
   let same = false;
   if (doc?.status === "ready" && sourcePage()) {
@@ -298,39 +327,35 @@ function updateGeneration() {
         previewKey(current.intent, number("page"));
   }
   const running = current && ["queued", "running"].includes(current.status);
-  const noScreenPens=$('raster').value==='dither'&&$('raster-screening').checked&&$('raster-palette').value==='selected'&&!rasterScreenInks.length;
-  const missingScreenPens=screenIssues().length>0;
-  const assignmentIssue=rasterIssue();
-  const paperIssue=paperLoadingIssue();
-  const missingPens=penIssues().length>0||noScreenPens||missingScreenPens||!!assignmentIssue||!!paperIssue;
+  const problem=previewProblem();
   const matched = same && (current.status === "ready" || running);
   const lossPage=current?.result?.pages?.find(p=>p.page_index===number('page'));
   const expired=matched&&lossPage?.preview_available===false;
   const oldPreview=matched&&current.status==='ready'&&(!lossPage?.artifacts?.detail_loss||(lossPage.detail_loss?.version||0)<2);
   const prepared=preparedPage(),job=prepared?.job_id?prepared:null;
   const needsPreparation=matched&&!running&&!prepared;
-  $("convert-button").disabled = !!placementStatus?.pending || missingPens || posting || doc?.status !== "ready" || (matched&&!oldPreview&&!expired&&(!needsPreparation||!!updatingPlot));
-  $("convert-button").title=paperIssue||assignmentIssue||'';
+  $("convert-button").disabled = !!placementStatus?.pending || !!problem || posting || doc?.status !== "ready" || (matched&&!oldPreview&&!expired&&(!needsPreparation||!!updatingPlot));
   $("convert-button").textContent =
     posting || (running && same) || (!!updatingPlot && same)
       ? "Generating pen preview…"
       : expired ? 'Rebuild preview' : oldPreview ? 'Update pen preview' : needsPreparation&&activeEntry?.preparationError ? 'Retry plot preparation' : "Preview pen strokes";
-  $("update-plot").disabled=!!placementStatus?.pending || missingPens || posting || !!updatingPlot || !job;
+  $("update-plot").disabled=!!placementStatus?.pending || !!problem || posting || !!updatingPlot || !job;
   $("update-plot").textContent="Open plot ↗";
   $("update-plot").title=job?'Open these pen strokes in HPGL Studio':prepared?.status==='empty'?'This page has no drawable pen paths.':updatingPlot?'Finishing the pen preview and registering its plot.':'Preview the current pen settings first.';
-  const previewReady=matched&&!running&&!oldPreview&&!expired&&!missingPens&&!!prepared;
-  $("convert-button").classList.toggle("primary",doc?.status==="ready"&&!previewReady&&!missingPens);
+  const previewReady=matched&&!running&&!oldPreview&&!expired&&!problem&&!!prepared;
+  $("convert-button").classList.toggle("primary",doc?.status==="ready"&&!previewReady&&!problem);
   $("update-plot").classList.toggle("primary",!!job&&!$("update-plot").disabled);
-  renderProgress();
-  $("dirty").textContent = paperIssue || assignmentIssue || (missingScreenPens ? 'Remove unavailable screening inks or choose Use loaded pens.' : noScreenPens ? 'Choose at least one screening pen in Images & effects.' : posting
-    ? "Submitting these settings…"
-    : running && same
-      ? "Generating a preview for these settings."
-      : expired ? 'Preview expired. Rebuild a new revision from the saved PDF and settings; the original HPGL is retained.' : oldPreview ? 'Update this preview for focused loss highlighting.' : matched
-        ? "Preview matches these settings."
-        : current
-          ? "Settings changed. Generate to update the preview."
-          : "Preview the pen strokes to create a plot with these choices.");
+  renderProgress(problem);
+  const reason=!doc?'Open a document to begin.':doc.status==='error'?'Unable to read this document.':doc.status!=='ready'?'Reading the document…':
+    placementStatus?.pending?'Measuring the loaded drawing area…':posting?'Submitting preview choices…':
+    problem?.detail||problem?.text||(running&&same?'Generating a preview for these settings.':
+      updatingPlot&&same?'Finishing the pen preview and registering its plot.':
+      expired?'Preview expired. Rebuild to update it.':matched&&!oldPreview&&!needsPreparation?'Preview matches these settings.':
+      'Preview the pen strokes for this page with the current settings.');
+  $('dirty').textContent=reason;
+  // Some browsers send hover events over disabled buttons to their parent.
+  const button=$('convert-button');
+  button.title=button.parentElement.title=button.disabled?reason:'';
 }
 function dirty(event) {
   if(event?.target?.id==='raster' && rasterDecisionFailure(current) && $('raster').value!=='reject')notice();
@@ -349,16 +374,11 @@ function initializeMapping(intent) {
 function mappedSlots() {
   return Object.fromEntries(sourceInks().map(source=>[source.id,outputSlot(mappedInk(source),carousel)]));
 }
+let imageMode=false;
 function renderInks() {
   if(!doc)return;
   renderRasterPens();
-  const documentId=doc.id,sources=sourceInks(),mapping=mappedSlots();
-  renderInkSets($('inks'),{inks:sources,carousel,mapping,allowOrder:false,title:'Source document inks',acceptedLabel:'mapped',isAccepted:(source,slot,pen)=>slot>0&&usablePen(pen)&&equivalent(mappedInk(source),pen),
-    onAssign:(ids,target)=>doc.id===documentId?assignPdfPens(ids,target.slot):false,
-    onEditSlot:editPhysicalPen,
-    targetIssue:t=>t.ink?.state!=='loaded'?'This slot is empty or unavailable.':t.ink.width_mm==null?'Record the measured diameter using Edit before converting.':t.ink.color?.toLowerCase()==='#ffffff'?'White clears paper; choose a colored pen.':'',
-    onRefresh:()=>refreshCarousel().catch(e=>notice(e.message))
-  });
+  const sources=sourceInks();
   const summary=$('ink-summary'),colors=new Map();
   for(const ink of sources){const color=ink.color_srgb.toLowerCase();if(!colors.has(color))colors.set(color,ink);if(colors.size>8)break;}
   summary.replaceChildren();
@@ -367,14 +387,60 @@ function renderInks() {
     swatch.setAttribute('role','img');swatch.setAttribute('aria-label',`Document color: ${colorName(color)}`);summary.append(swatch);
   }
   if(colors.size>8){const more=node('span','…','ink-overflow');more.title='More document colors';more.setAttribute('aria-label',more.title);summary.append(more);}
-  $('map-automatically').disabled=!sources.length||!availablePens().length;
-  $('map-automatically').title=availablePens().length?'Choose the closest loaded color, then the closest measured diameter':'Record a loaded colored pen with a measured diameter first.';
-  $('ink-note').textContent=penIssues().length?`Slot${penIssues().length===1?'':'s'} ${penIssues().join(', ')}: load a colored pen and record its diameter, or remap these inks.`:`${sources.length} source inks. Select an ink, then a destination pen. Stacks expand to individual inks or Select all.`;
 }
-function bindPdfOutput(ids,ink) {
+// The same carousel supports two independent maps. Image roles never become
+// vector source IDs, even if a document ink itself is named C, M, Y or K.
+function renderPenDrawer(channels){
+  if(!doc)return;
+  if(!channels.length)imageMode=false;
+  $('ink-modes').hidden=!channels.length;
+  $('document-inks').setAttribute('aria-pressed',String(!imageMode));
+  $('image-inks').setAttribute('aria-pressed',String(imageMode));
+  const entry=activeEntry,hasPens=availablePens().length>0,match=$('map-automatically');
+  const common={carousel,allowOrder:false,toolbarHost:$('ink-actions'),onEditSlot:editPhysicalPen,
+    targetIssue:t=>t.slot&&t.ink?.state!=='loaded'?'This slot is empty or unavailable.':t.ink?.width_mm==null?'Record the measured diameter using Edit before converting.':t.ink.color?.toLowerCase()==='#ffffff'?'White clears paper. Choose a colored pen.':'',
+    onRefresh:()=>refreshCarousel().catch(e=>notice(e.message))
+  };
+  if(imageMode){
+    const targets=penTargets(carousel),mapping={};
+    // Preserve document-only inks from authored or saved recipes. Only the
+    // physical slots participate in automatic matching.
+    for(const ink of inks)if(!outputSlot(ink,carousel)&&ink.width_mm>0&&ink.color_srgb.toLowerCase()!=='#ffffff'){
+      targets.push({id:'ink:'+ink.id,ink,label:'Document',custom:true});
+    }
+    if(channels.some(c=>!c.ink))targets.unshift({id:0,label:'Unassigned',ink:null});
+    for(const c of channels)mapping[c.id]=c.slot||(c.ink?'ink:'+c.ink.id:0);
+    renderInkSets($('inks'),{...common,inks:channels,targets,mapping,roleLabels:true,hideEmptyCustomTargets:true,nearestPen:closestImagePen,
+      title:'Choose a channel, then a pen below.',
+      onAssign:([role],target)=>entry===activeEntry&&assignChannel(role,target)
+    });
+    const missing=channels.filter(c=>c.missing);
+    match.textContent=missing.length?'Match closest pens':'Rematch all image pens';
+    match.title=missing.length?'Match unassigned or unavailable image pens and keep your other choices.':'Replace all active image assignments with the closest loaded colors.';
+    match.disabled=!hasPens;
+    $('ink-note').textContent=!hasPens?'Load colored pens and record their diameters using Edit.':
+      missing.length?'Matching fills only missing channels. One pen can serve several channels.':'Each channel is shown above its pen. Choose a channel to change its assignment.';
+  }else{
+    const sources=sourceInks(),issues=penIssues();
+    renderInkSets($('inks'),{...common,inks:sources,mapping:mappedSlots(),title:'Source document inks',acceptedLabel:'mapped',
+      isAccepted:(source,slot,pen)=>slot>0&&usablePen(pen)&&equivalent(mappedInk(source),pen),
+      onAssign:(ids,target)=>entry===activeEntry&&assignPdfPens(ids,target.slot)
+    });
+    match.textContent='Map automatically';
+    match.title='Choose the closest loaded color, then the closest measured diameter';
+    match.disabled=!sources.length||!hasPens;
+    $('ink-note').textContent=issues.length?`Slot${issues.length===1?'':'s'} ${issues.join(', ')}: load a colored pen and record its diameter, or remap these inks.`:`${sources.length} source inks. Select an ink, then a destination pen. Stacks expand to individual inks or Select all.`;
+  }
+  if(!hasPens)match.title='Record a loaded colored pen with a measured diameter first.';
+}
+function inkForPen(ink){
   let target=inks.find(i=>equivalent(i,ink)&&i.source?.slot===ink.source?.slot);
-  if(target)target.source=clone(ink.source);
-  if(!target){target={...ink,id:newInkId('output')};inks.push(target);}
+  if(target)Object.assign(target,ink);
+  else {target={...ink,id:newInkId('output')};inks.push(target);}
+  return target;
+}
+function bindPdfOutput(ids,ink){
+  const target=inkForPen(ink);
   for(const id of ids)inkMapping[id]=target.id;
   return target;
 }
@@ -387,6 +453,7 @@ function assignPdfOutput(ids,ink,slot) {
 function availablePens(){return Object.entries(carousel?.slots||{}).filter(([,p])=>usablePen(p)).map(([slot,p])=>({...p,slot:Number(slot)}));}
 function outputPen(pen,slot){return slotMaterial(pen,slot,carousel);}
 function mapAutomatically(){
+  if(imageMode)return matchImagePens();
   const pens=availablePens(),sources=sourceInks();if(!pens.length)return;
   for(const source of sources){const pen=nearest(source,pens);bindPdfOutput([source.id],outputPen(pen,pen.slot));}
   dirty();renderInks();notice(`Mapped ${sources.length} source inks to loaded pens by closest color, then closest diameter. Preview pen strokes to see the result.`);
@@ -404,7 +471,48 @@ async function editPhysicalPen(slot) {
 function penIssues(){return activeEntry?unavailableSlots(activeEntry.recipe,sourceInks(),carousel):[];}
 function screenIssues(){return $('raster').value==='dither'&&$('raster-screening').checked&&$('raster-palette').value==='selected'?screenPenChoices(inks,rasterScreenInks,carousel).missing:[];}
 function rasterRoleSettings(){return {screening:$('raster-screening').checked,palette:$('raster-palette').value,black_treatment:$('raster-black').value,inks:rasterInks};}
-function rasterIssue(){return $('raster').value==='dither'?rasterAssignmentIssue(rasterRoleSettings(),inks):'';}
+function imageChannels(){
+  if($('raster').value!=='dither')return [];
+  const settings=rasterRoleSettings(),channels=rasterChannels(settings,inks,carousel);
+  if(settings.screening&&settings.palette==='auto'){
+    // Auto chooses K or CMY for each image during conversion. Keep valid
+    // monochrome-only and color-only recipes usable. A failed run can tell
+    // us exactly which other channels were needed on this particular page.
+    const needed=autoChannelFailure();
+    const incomplete=channels.find(c=>c.id==='K').missing&&channels.some(c=>c.id!=='K'&&c.missing);
+    // A missing color reveals the entire CMY group, even if the previous
+    // recipe had already supplied one or two members of it.
+    for(const channel of channels){
+      const detected=channel.id==='K'?needed.includes('K'):/[CMY]/.test(needed);
+      if(detected||!needed&&incomplete&&settings.black_treatment==='off')channel.required=true;
+    }
+  }
+  return channels;
+}
+function assignChannel(role,target){
+  const ink=target.slot?inkForPen(outputPen(target.ink,target.slot)):target.ink;
+  rasterInks[role]=ink.id;
+  dirty();renderRasterPens();revealInk($('inks'),role);
+  return true;
+}
+function matchImagePens(){
+  const pens=availablePens(),channels=imageChannels(),missing=channels.filter(c=>c.missing);
+  if(!pens.length||!channels.length)return;
+  for(const channel of missing.length?missing:channels){
+    const pen=closestImagePen(channel,pens);
+    rasterInks[channel.id]=inkForPen(outputPen(pen,pen.slot)).id;
+  }
+  dirty();renderRasterPens();
+}
+function rasterIssue(channels=imageChannels()){
+  if($('raster').value!=='dither')return '';
+  const settings=rasterRoleSettings();
+  const issue=rasterAssignmentIssue(settings,inks);
+  if(channels.some(c=>c.unavailable))return 'An image pen is unavailable. Match missing pens or choose a loaded pen with a known diameter.';
+  if(settings.screening&&settings.palette==='auto'&&channels.some(c=>c.required&&c.missing))
+    return (issue?issue+' ':'')+'Auto uses cyan, magenta and yellow for color images and black for monochrome.';
+  return issue;
+}
 function adoptCarousel(next){
   if(carousel&&next.revision<=carousel.revision)return;
   stashEntry();const previous=carousel;carousel=next;
@@ -423,6 +531,10 @@ const rasterDecisionMessage = 'Raster images is set to "Require a decision". Ope
 function rasterDecisionFailure(conversion) {
   return conversion?.status==='unsupported' && conversion.intent?.policies?.raster==='reject' && conversion.error?.includes('raster image');
 }
+function autoChannelFailure(){
+  if(current?.intent?.policies?.raster_settings?.palette!=='auto'||!pageSelection(current.intent))return '';
+  return current.error?.match(/Assign a document pen for raster channel\(s\): ([CMYK, ]+)/)?.[1]||'';
+}
 function conversionError(conversion) {
   // Old conversion records remain immutable. Explain their terse legacy error
   // when reopened, while preserving any other unsupported features in the list.
@@ -440,16 +552,43 @@ function rasterControls() {
   $('raster-fullness-value').textContent=$('raster-fullness').value+'%';
   $('raster-falloff').disabled=!screening||number('raster-fullness')===100;
   const selected=$('raster-palette').value==='selected';
-  const settings=rasterRoleSettings(),roles=rasterRoles(settings);
-  for(const row of $('raster-inks').children){
-    row.hidden=!roles.includes(row.dataset.role);
-    row.firstChild.textContent=rasterRoleLabel(row.dataset.role,settings);
-    row.querySelector('select').setAttribute('aria-label',rasterRoleLabel(row.dataset.role,settings));
-    row.querySelector('select').setAttribute('aria-invalid',String(!row.hidden&&rasterRoles(settings,false).includes(row.dataset.role)&&!inks.some(ink=>ink.id===rasterInks[row.dataset.role])));
+  const settings=rasterRoleSettings(),channels=imageChannels();
+  $('image-pens').hidden=!channels.length;
+  $('match-missing').hidden=!channels.some(c=>c.missing);
+  $('match-missing').disabled=!availablePens().length;
+  $('match-missing').title=$('match-missing').disabled?'Load a colored pen with a known diameter first.':'Use the closest loaded colors for missing pens only.';
+  const rows=$('raster-inks');
+  rows.replaceChildren();
+  for(const channel of channels){
+    const {id,label,ink,slot,missing,unavailable,required}=channel;
+    const row=node('div',null,'channel-row'),button=node('button');
+    button.id='raster-ink-'+id;button.type='button';button.dataset.ink=ink?.id||'';
+    button.setAttribute('aria-controls','ink-drawer');
+    button.setAttribute('aria-describedby','raster-assignment-hint');
+    button.setAttribute('aria-invalid',String(missing&&(required||unavailable)));
+    const swatch=node('span',null,'screen-swatch');
+    if(ink&&!unavailable)swatch.style.backgroundColor=ink.color_srgb;
+    const name=unavailable?`Slot ${slot} needs attention`:ink?`${ink.label} · ${ink.width_mm} mm`:'Choose pen';
+    button.title=rasterRoleLabel(id,settings)+(slot?' · Slot '+slot:'')+' · '+name;
+    button.append(swatch,node('strong',label),node('span',name));
+    button.onclick=()=>openInks(true,id);
+    row.append(button);
+    if(ink){
+      const clear=node('button','×','clear-channel');clear.type='button';
+      clear.setAttribute('aria-label','Clear '+label+' pen');
+      clear.onclick=()=>{delete rasterInks[id];dirty();renderRasterPens();$('raster-ink-'+id).focus({preventScroll:true});};
+      row.append(clear);
+    }
+    rows.append(row);
   }
-  $('raster-assignment-hint').textContent=rasterIssue();$('raster-assignment-hint').hidden=!rasterIssue();
+  const issue=rasterIssue(channels);
+  $('raster-assignment-hint').textContent=issue;$('raster-assignment-hint').hidden=!issue;
+  renderPenDrawer(channels);
   $('raster-selected').hidden=!screening||!selected;
-  $('raster-hint').textContent=selected?'Selected pens use scanned colors when available, otherwise their declared colors, and each pen’s diameter. Black treatment uses its separately chosen pen. Ink mixing remains an approximation.':'Assign pens to channel roles; their names can be anything. Cyan may use turquoise. For mixtures adjusted to scanned colors, choose Selected pens · optimized color.';
+  $('raster-hint').textContent=!screening?(channels.length?'Black treatment uses the assigned black pen.':''):
+    selected?'Selected pens use scanned colors when available and each pen’s diameter.':
+    settings.palette==='auto'?(issue?'':'Auto uses cyan, magenta and yellow for color images and black for monochrome. Match all four to cover both.'):
+    'Channel pens may have any name. Cyan can use turquoise.';
 }
 function renderScreenPens() {
   const container=$('raster-screen-pens');container.replaceChildren();
@@ -494,29 +633,6 @@ $('raster-loaded-pens').onclick=()=>{
   dirty();renderRasterPens();
 };
 function renderRasterPens() {
-  const container=$('raster-inks');container.replaceChildren();
-  for(const role of 'CMYK') {
-    const label=node('label',rasterRoleLabel(role,rasterRoleSettings()));label.dataset.role=role;
-    const select=node('select');select.id='raster-ink-'+role;
-    select.setAttribute('aria-describedby','raster-assignment-hint');
-    const blank=node('option','Choose a pen…');blank.value='';select.append(blank);
-    for(const ink of inks){const option=node('option',`${ink.label} · ${ink.color_srgb} · ${ink.width_mm} mm`);option.value=ink.id;select.append(option);}
-    for(const pen of availablePens()) {
-      if(inks.some(ink=>outputSlot(ink,carousel)===pen.slot))continue;
-      const option=node('option',`Slot ${pen.slot}: ${pen.label} · ${pen.color} · ${pen.width_mm} mm`);option.value='slot:'+pen.slot;select.append(option);
-    }
-    select.value=rasterInks[role]||'';
-    select.onchange=()=>{
-      let id=select.value;
-      if(id.startsWith('slot:')){
-        const slot=Number(id.slice(5));const ink={id:newInkId('raster-'+role.toLowerCase()),...outputPen(carousel.slots[slot],slot)};
-        inks.push(ink);id=ink.id;
-      }
-      if(id)rasterInks[role]=id;else delete rasterInks[role];
-      dirty();renderRasterPens();
-    };
-    label.append(select);container.append(label);
-  }
   renderScreenPens();rasterControls();
 }
 function fillFields(policies) {
@@ -541,7 +657,6 @@ function fillFields(policies) {
   $('raster-black').value=r.black_treatment||'lines';
   rasterInks=clone(r.inks||{});
   rasterScreenInks=clone(r.screen_inks||[]);
-  renderRasterPens();
 }
 function pageSelection(intent = doc.intent) {
   const index = number("page");
@@ -652,6 +767,7 @@ function applyRecipe(){
 function activateEntry(entry){
   if(entry===activeEntry)return;
   if($('page-picker').open)$('page-picker').close();
+  if(entry?.source.status!=='ready')closeInks();
   $('page-nav').hidden=$('page-thumbnails').hidden=true;
   placementStatus=null;
   stashEntry();clearTimeout(poll);selectionToken++;lastEdit=null;notice();
@@ -802,8 +918,37 @@ window.addEventListener('keydown',event=>{
 });
 wireStudioTrays();
 let drawerFocus=null,drawerScroll=0;
-$('edit-inks').onclick=()=>{drawerFocus=document.activeElement;drawerScroll=window.scrollY;$('ink-drawer').hidden=false;document.body.classList.add('ink-drawer-open');$('edit-inks').setAttribute('aria-expanded','true');if(matchMedia('(max-width:640px)').matches)scrollTo(0,0);};
-function closeInks(){if($('ink-drawer').hidden)return;$('inks')._inkTray?.cancel();$('ink-drawer').hidden=true;document.body.classList.remove('ink-drawer-open');$('edit-inks').setAttribute('aria-expanded','false');scrollTo(0,drawerScroll);drawerFocus?.focus({preventScroll:true});}
+function openInks(images,role){
+  if($('ink-drawer').hidden){
+    drawerFocus=document.activeElement;drawerScroll=window.scrollY;
+    $('ink-drawer').hidden=false;document.body.classList.add('ink-drawer-open');
+    $('edit-inks').setAttribute('aria-expanded','true');
+    if(matchMedia('(max-width:640px)').matches)scrollTo(0,0);
+  }
+  imageMode=images;
+  renderPenDrawer(imageChannels());
+  if(imageMode)$('image-pens').scrollIntoView({block:'nearest'});
+  document.querySelector('.ink-drawer-body').scrollTop=0;
+  if(role)$('inks').querySelector(`.ink-role[data-ink-id="${role}"]`)?.click();
+  else ($('map-automatically').disabled?$('close-inks'):$('map-automatically')).focus({preventScroll:true});
+}
+$('edit-inks').onclick=()=>openInks(!sourceInks().length||!!rasterIssue());
+$('choose-image-pens').onclick=$('image-inks').onclick=()=>openInks(true);
+$('document-inks').onclick=()=>openInks(false);
+$('match-missing').onclick=matchImagePens;
+function closeInks(){
+  if($('ink-drawer').hidden)return;
+  $('inks')._inkTray?.cancel();
+  $('ink-drawer').hidden=true;document.body.classList.remove('ink-drawer-open');
+  $('edit-inks').setAttribute('aria-expanded','false');
+  scrollTo(0,drawerScroll);
+  // Assignment buttons are rebuilt after an edit. The shortcut in the
+  // progress line may also have disappeared once the issue is resolved.
+  let target=drawerFocus?.id?$(drawerFocus.id):drawerFocus;
+  if(!target?.getClientRects().length||target.disabled)target=$('convert-button').disabled?$('edit-inks'):$('convert-button');
+  target.focus({preventScroll:true});
+  drawerFocus=null;
+}
 $('close-inks').onclick=closeInks;
 document.addEventListener('click',event=>{if(event.target.closest('.ink-drawer-heading')&&$('inks').classList.contains('ink-selecting'))$('inks')._inkTray?.cancel();},true);
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('dialog[open]'))closeInks();});
@@ -871,7 +1016,7 @@ function renderPreview() {
     : "";
   $("metrics").replaceChildren();
   $("revision-detail").hidden = !ready;
-  if (pageSelection(current?.intent) && (current?.status === "error" || current?.status === "unsupported") &&
+  if ((current?.status === "error" || current?.status === "unsupported") && pageSelection(current.intent) && !autoChannelFailure() &&
       (!rasterDecisionFailure(current) || $('raster').value==='reject'))
     notice(conversionError(current));
   if (ready) {
@@ -953,9 +1098,12 @@ function preparedPage(){
 }
 function preparedJob(){const page=preparedPage();return page?.job_id?page:null;}
 let progressView=null,progressId=null,progressPercent=0;
-function renderProgress(){
+function renderProgress(problem=previewProblem()){
   const running=current&&['queued','running'].includes(current.status),p=current?.progress;
-  const paperIssue=paperLoadingIssue(),blockedPaper=!!paperIssue&&doc?.status==='ready'&&!posting&&!running&&!updatingPlot;
+  const blocked=!posting&&!running&&!updatingPlot&&!placementStatus?.pending&&problem;
+  const blockedPaper=blocked?.target==='paper';
+  const selected=!!current&&!!pageSelection(current.intent);
+  const decision=$('raster').value==='reject'&&(sourcePage()?.image_paints>0||selected&&rasterDecisionFailure(current));
   let text='Open a document to begin',percent=0,elapsed=null;
   if(doc){
     if(['received','inspecting'].includes(doc.status)){text=doc.original_format==='svg'?'Importing SVG…':'Reading document…';percent=null;}
@@ -971,14 +1119,14 @@ function renderProgress(){
       text='Drawing preview: '+(p?.label||(current.status==='queued'?'waiting for converter':'starting'));
       elapsed=current.elapsed_seconds||0;
     }else if(updatingPlot){text='Finishing preview: registering plot';percent=98;elapsed=current?.elapsed_seconds||0;}
-    else if(blockedPaper){text=paperIssue;percent=0;}
-    else if(current?.status==='error'||current?.status==='unsupported'){text=rasterDecisionFailure(current)?($('raster').value==='reject'?'Choose how to handle raster images':'Image choice updated; preview again'):'Conversion needs attention';}
-    else if(activeEntry?.preparationError){text='Plot preparation needs attention';percent=98;elapsed=current?.elapsed_seconds;}
-    else if(rasterIssue()){text=rasterIssue();percent=0;}
-    else if(screenIssues().length){text='Choose loaded screening pens in Images & effects';percent=0;}
-    else if(penIssues().length){text='Loaded pens need attention';percent=0;}
+    else if(blocked){text=problem.text;percent=0;}
+    else if(decision){text='Choose how to handle raster images';}
+    else if(selected&&(current.status==='error'||current.status==='unsupported')){
+      text=rasterDecisionFailure(current)||autoChannelFailure()?'Image choice updated. Preview again.':'Conversion needs attention';
+    }
+    else if(activeEntry?.preparationError&&(!current||selected)){text='Plot preparation needs attention';percent=98;elapsed=current?.elapsed_seconds;}
     else if(preparedPage()){text=preparedJob()?'Plot ready':'No drawable pen paths';percent=100;elapsed=current.elapsed_seconds;}
-    else if(current?.status==='ready'){
+    else if(selected&&current.status==='ready'){
       const matching=previewKey(readIntent(),number('page'))===previewKey(current.intent,number('page'));
       text=matching?'Preview complete':'Preview uses earlier choices';percent=100;elapsed=current.elapsed_seconds;
     }else{text=doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF';percent=100;}
@@ -987,9 +1135,22 @@ function renderProgress(){
   $('work-status').dataset.conversion=current?.id||'';
   $('work-status').dataset.phase=updatingPlot?'preparing':activeEntry?.preparationError?'error':current?.status||doc?.status||'empty';
   $('review-paper').hidden=!blockedPaper;
+  const action=blocked?.target||(!running&&!updatingPlot&&!posting&&!placementStatus?.pending&&decision?'raster':null);
+  $('review-pens').hidden=!action||blockedPaper;
+  $('review-pens').textContent=action==='images'?'Image pens…':action==='document'?'Edit pens…':action==='raster-loaded-pens'?'Screening pens…':'Review images…';
   $('work-detail').classList.toggle('paper-issue',blockedPaper);
+  $('work-detail').classList.toggle('pen-issue',!$('review-pens').hidden);
   renderStudioProgress({bar:$('work-progress'),detail:$('work-detail'),time:$('progress-time')},progressView);
 }
+$('review-pens').onclick=()=>{
+  const target=previewProblem()?.target||'raster';
+  if(target==='images'||target==='document')return openInks(target==='images');
+  closeInks();
+  const field=$(target).disabled?$('raster-palette'):$(target);
+  if(target==='raster')$('image-effects').scrollIntoView({block:'start'});
+  else field.scrollIntoView({block:'center'});
+  field.focus({preventScroll:true});
+};
 $('review-paper').onclick=()=>{
   closeInks();
   const field=[...$('sheet-loading').options].some(o=>!o.disabled)?$('sheet-loading'):$('media');
@@ -1007,7 +1168,11 @@ function watchConversion(recovering=false){
     const i=doc.conversions.findIndex(c=>c.id===id);if(i>=0)doc.conversions[i]=next;else doc.conversions.unshift(next);
     if(updatingPlot&&!['queued','running'].includes(next.status)){
       const loaded=await api(`/api/v1/documents/${doc.id}`);if(token!==selectionToken)return;doc.draft=loaded.draft;
-      if(next.status!=='ready'){notice(next.error||'Could not create the pen preview');updatingPlot=null;}
+      if(next.status!=='ready'){
+        if(autoChannelFailure())renderRasterPens();
+        else if(pageSelection(next.intent)&&!rasterDecisionFailure(next))notice(next.error||'Could not create the pen preview');
+        updatingPlot=null;
+      }
       else if(loaded.draft.requested_conversion_id!==id){entry.preparationError='Another preparation superseded this one. Preview again to use these settings.';notice(entry.preparationError);updatingPlot=null;}
       else if(loaded.draft.status==='error'){entry.preparationError=loaded.draft.error||'Could not register the plot';notice(entry.preparationError);updatingPlot=null;}
       else if(loaded.draft.status==='ready'){
@@ -1144,8 +1309,8 @@ function fitPreview() {
 $("preview").onload=()=>{fitPreview();renderLoss();};
 $('show-loss').onchange=renderLoss;
 new ResizeObserver(fitPreview).observe(previewCanvas);
-$("convert").oninput = event => {if(event.target.id==='sheet-loading')return;if(event.target.id.startsWith('raster'))rasterControls();dirty(event);};
-$("convert").onchange = event => {if(event.target.id.startsWith('raster'))rasterControls();dirty(event);};
+$("convert").oninput = event => {if(event.target.id==='sheet-loading')return;if(event.target.id==='raster-fullness'){$('raster-fullness-value').textContent=$('raster-fullness').value+'%';$('raster-falloff').disabled=number('raster-fullness')===100;}dirty(event);};
+$("convert").onchange = event => {if(['raster','raster-palette','raster-screening','raster-black'].includes(event.target.id))rasterControls();dirty(event);};
 ["x", "y"].forEach((axis, i) => {
   $(`offset-${axis}`).oninput = () => {
     paperOffsetsMm[i] = number(`offset-${axis}`);

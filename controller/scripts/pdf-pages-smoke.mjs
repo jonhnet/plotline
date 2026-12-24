@@ -16,7 +16,7 @@ async function api(path,options={}){const r=await fetch(base+path,{...options,he
 async function done(path){for(let n=0;n<300;n++){const v=await api(path);if(!['received','inspecting','queued','running'].includes(v.status))return v;await sleep(100);}throw Error('Worker timed out');}
 try{
  for(let n=0;;n++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}if(n>100)throw Error(logs);await sleep(100);}
- const pdf=execFileSync(project+'/.venv/bin/python',['-c',`
+ const pdf=execFileSync(project+'/.venv/bin/python',['-c',String.raw`
 import sys, pymupdf
 doc=pymupdf.open()
 for i in range(24):
@@ -25,8 +25,17 @@ for i in range(24):
     page.draw_rect(page.rect+(40,40,-40,-40),width=2)
     for n in range(i+1):
         page.draw_line((100,250+n*16),(600-n*10,250+n*16),width=2)
+    if i==1:
+        rgb=b'P6 8 8 255\n'+bytes([12,190,211,231,27,142])*32
+        page.insert_image((100,350,190,440),stream=rgb)
 sys.stdout.buffer.write(doc.tobytes())
 `]);
+ const inventory=await api('/api/carousel');
+ for(const [slot,label,color] of [[1,'Marine','#00b5c4'],[2,'Rose','#ef008c'],[3,'Sun','#ffe200'],[4,'Carbon','#181818'],
+     [5,'Dry','#ff00ff'],[6,'Paper','#ffffff'],[7,'Unknown','#00ffff']]){
+   inventory.slots[slot]={state:slot===5?'unavailable':'loaded',label,color,width_mm:slot===7?null:.35,speed_cm_s:5,force:4};
+ }
+ const configured=await api('/api/carousel',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(inventory)});
  const form=new FormData();form.append('document',new Blob([pdf]),'Drawing set.pdf');
  const doc=await done((await api('/api/v1/documents',{method:'POST',body:form})).status_url);assert.equal(doc.status,'ready',doc.error);
  const folder=state+'/documents/'+doc.id,record=await readFile(folder+'/record.json');
@@ -58,6 +67,7 @@ sys.stdout.buffer.write(doc.tobytes())
  await field('rotation').selectOption('90');await field('scale').fill('0.75');
  const edited=(await active()).recipe;
  await field('previous-page').click();assert.equal(await field('rotation').inputValue(),'0');
+ assert(await field('review-pens').isHidden(),'The image decision belongs to page 2');
  await field('page').selectOption('1');assert.deepEqual((await active()).recipe,edited,'Native input never applies page 1 fields to page 2');
  assert.equal(await field('rotation').inputValue(),'90');assert.equal(await field('scale').inputValue(),'0.75');
  await field('next-page').click();await field('browse-pages').click();await page.keyboard.press('End');
@@ -65,22 +75,46 @@ sys.stdout.buffer.write(doc.tobytes())
  assert(await field('next-page').isDisabled());assert.deepEqual((await active()).recipe,edited);
  assert.equal(new URL(page.url()).searchParams.get('page'),'23');
  await page.reload();await field('page-nav').waitFor();assert.equal(await field('page-position').textContent(),'Page 24 of 24');
- await page.setViewportSize({width:360,height:740});
- assert(await field('page-nav').evaluate(e=>e.getBoundingClientRect().right<=document.querySelector('#preview-tools').getBoundingClientRect().left));
+ for(const width of [641,360]){
+   await page.setViewportSize({width,height:740});
+   assert(await field('page-position').isHidden(),'Use compact numbering in narrow preview panes');
+   assert(await field('page-nav').evaluate(e=>e.getBoundingClientRect().right<=document.querySelector('#preview-tools').getBoundingClientRect().left));
+ }
  await field('browse-pages').click();
  assert.equal(await card(23).getAttribute('aria-current'),'page');
  assert(await field('page-grid').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
  await page.screenshot({path:state+'/pages-mobile.png'});
  await card(1).click();assert.equal(await field('rotation').inputValue(),'90');
+ assert.match(await field('raster-decision-hint').innerText(),/1 raster image/);
+ assert.equal(await field('review-pens').innerText(),'Review images…');
  assert.deepEqual(await readFile(folder+'/record.json'),record);
  assert.deepEqual(await readFile(folder+'/source.pdf'),pdf);
  assert(requests.every(url=>url.includes('thumbnail=true')),'Browsing never submits work');
+ // Resolve a mixed page on a phone. True process colors in unusable slots
+ // must lose to the closest usable pens, whatever their names.
+ await field('center-paper').click();await field('raster').selectOption('dither');
+ assert(await field('convert-button').isDisabled());await field('review-pens').click();
+ assert.equal(await field('inks').locator('.ink-role').count(),4);
+ await page.screenshot({path:state+'/image-pens-mobile.png'});
+ await field('inks').locator('.ink-role[data-ink-id=C]').click();
+ for(const n of [5,6,7,8])assert(await field('inks').locator('[data-slot="'+n+'"]').isDisabled());
+ await page.keyboard.press('Escape');
+ await field('map-automatically').click();
+ const assigned=(await active()).recipe;
+ assert.deepEqual([...'CMYK'].map(k=>assigned.palette.inks.find(i=>i.id===assigned.policies.raster_settings.inks[k]).source.slot),[1,2,3,4]);
+ assert.deepEqual(await api('/api/carousel'),configured);
+ assert(requests.every(url=>url.includes('thumbnail=true')));
+ await field('close-inks').click();
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'convert-button');
  // The preview request and the registered plot must both refer to the chosen page.
- await field('center-paper').click();await field('convert-button').click();
+ await field('convert-button').click();
  await page.waitForFunction(()=>!document.getElementById('update-plot').disabled,null,{timeout:120000});
  const draft=(await api('/api/v1/documents/'+doc.id)).draft;
  assert.deepEqual(draft.jobs.map(j=>j.page_index),[1]);
- assert.deepEqual((await api('/api/v1/conversions/'+draft.current_conversion_id)).intent.pages,[(await active()).recipe.pages[1]]);
+ const converted=await api('/api/v1/conversions/'+draft.current_conversion_id);
+ assert.deepEqual(converted.intent.pages,[assigned.pages[1]]);
+ assert.deepEqual(converted.intent.policies.raster_settings.inks,assigned.policies.raster_settings.inks);
+ assert.equal(converted.result.pages[0].raster_images.length,1);
  await field('previous-page').click();assert(await field('update-plot').isDisabled());
  await field('next-page').click();assert(await field('update-plot').isEnabled());
  assert.deepEqual(errors,[]);console.log('PASS lazy thumbnails, page navigation, independent placements, mobile, persistence and single-page preview',state);

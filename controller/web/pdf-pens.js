@@ -20,11 +20,31 @@ export function rasterRoles(settings,includeAuto=true) {
   return [...roles];
 }
 export const rasterRoleLabel=(role,settings)=>role==='K'&&settings.black_treatment!=='off'?'Black treatment pen':({C:'Cyan channel pen',M:'Magenta channel pen',Y:'Yellow channel pen',K:'Black screening pen'})[role];
+// Channel colors are matching targets only. A recipe always records the actual
+// document ink, so e.g. a turquoise pen can serve as cyan without being renamed.
+const channelColors={C:'#00ffff',M:'#ff00ff',Y:'#ffff00',K:'#000000'};
+export function closestImagePen(channel,pens){
+  // CMY are separation roles. Favor chromaticity so a darker turquoise beats
+  // bright yellow for cyan. K and ordinary document inks keep full lightness.
+  return nearest(channel,pens,{lightness:channel.id==='K'?1:.5});
+}
+export function rasterChannels(settings,inks,inventory) {
+  const required=rasterRoles(settings,false);
+  return rasterRoles(settings).map(id=>{
+    const ink=inks.find(i=>i.id===settings.inks?.[id]);
+    const slot=ink?outputSlot(ink,inventory):0;
+    const unavailable=!!slot&&!usablePen(inventory?.slots[slot]);
+    return {id,label:{C:'Cyan',M:'Magenta',Y:'Yellow',K:'Black'}[id],width_label:id,
+      color_srgb:channelColors[id],width_mm:ink?.width_mm,ink,slot,unavailable,
+      required:required.includes(id),missing:!ink||unavailable};
+  });
+}
 export function rasterAssignmentIssue(settings,inks) {
+  if(!settings.screening&&settings.black_treatment==='off')return 'Enable screening or choose a black treatment to draw images.';
   const missing=rasterRoles(settings,false).filter(role=>!inks.some(ink=>ink.id===settings.inks?.[role]));
   if(!missing.length)return '';
   const optionalBlack=missing.length===1&&missing[0]==='K'&&settings.black_treatment!=='off'&&(!settings.screening||['selected','cmy'].includes(settings.palette));
-  return 'In Images & effects, choose '+missing.map(role=>rasterRoleLabel(role,settings)).join(', ')+(optionalBlack?' or set Black treatment to Off.':'.')+' Pen names do not need to match these roles.';
+  return 'Choose the '+missing.map(role=>rasterRoleLabel(role,settings)).join(', ')+(optionalBlack?' or set Black treatment to Off.':'.');
 }
 export function rasterOutputs(recipe) {
   const used=new Set(),r=recipe.policies?.raster==='dither'?recipe.policies.raster_settings:null;

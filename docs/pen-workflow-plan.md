@@ -67,6 +67,15 @@ visible source stroke.
 Explicit Map intents and existing conversions retain their width policy. Fills,
 white knockouts and outlined text keep their own semantics.
 
+In the same PDF drawer, **Image pens** maps active screening and black
+treatment channels independently of **Document inks**. The suggested pen
+and **Match closest pens** use the same eligible slots and OKLab comparison.
+Cyan, magenta and yellow use half weight for lightness so darker inks such as
+turquoise can match the intended hue. Black uses the ordinary comparison.
+Matching fills gaps and unavailable assignments in one edit. **Rematch all
+image pens** explicitly includes existing choices. A slot can serve multiple
+channels. See [image controls](pdf-raster.md#image-controls).
+
 Map paint must resolve to an explicit role in the relevant boundary region;
 unknown categories cannot silently borrow Labels. Furniture uses Labels, and
 legend samples use their named feature roles. Cache replay is checked too.

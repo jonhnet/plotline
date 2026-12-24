@@ -26,6 +26,12 @@ can retry from the retained conversion; viewing a historical preview alone never
 replaces today's draft. Existing HPGL jobs and historical automatic-intake receipts
 remain available. Earlier job bytes and active physical plot receipts stay immutable.
 
+For a multi-page PDF, click the page number above the preview to choose a
+thumbnail. **Preview pen strokes** works on that page only. If it includes
+images, choose how to handle them in **Images & effects**. With **Draw with
+pens**, use [Image pens](pdf-raster.md#preview-a-page-with-images) to match
+the channels to loaded pens or assign them individually.
+
 To fit a PDF to loaded paper, select the matching target sheet and loading, then
 click **Fit to paper** with **Measure loaded paper first** checked. To keep the
 current scale, choose **Center in printable area** or **Center on paper**.

@@ -140,7 +140,12 @@
                       <p id="raster-decision-hint" class="small quiet" role="status" hidden></p>
                       <div id="raster-controls" hidden>
                         <label><input id="raster-screening" type="checkbox" checked> Screening</label>
-                        <label>Screen inks<select id="raster-palette"><option value="selected">Selected pens · optimized color</option><option value="auto">Auto · K for monochrome, CMY for color</option><option value="k">K</option><option value="cmy">CMY</option><option value="cmyk">CMYK</option></select></label>
+                        <label>Screen inks<select id="raster-palette"><option value="selected">Selected pens · optimized color</option><option value="auto">Auto · K or CMY by image</option><option value="k">K</option><option value="cmy">CMY</option><option value="cmyk">CMYK</option></select></label>
+                        <div id="image-pens" hidden>
+                          <div class="image-pen-actions"><button id="choose-image-pens" type="button" aria-controls="ink-drawer">Image pens…</button><button id="match-missing" type="button">Match missing pens</button></div>
+                          <div id="raster-inks" role="group" aria-label="Image pen assignments"></div>
+                        </div>
+                        <p id="raster-assignment-hint" class="small" role="status" hidden></p>
                         <div id="raster-selected" hidden>
                           <button id="raster-loaded-pens" type="button">Use loaded pens</button>
                           <p id="raster-screen-count" class="small quiet"></p>
@@ -152,9 +157,7 @@
                         <label>Edge falloff · <span data-paper-unit>in</span><input id="raster-falloff" data-paper-length type="number" min="0.254" max="254" step="any" value="6.35"></label>
                         <label>Black treatment<select id="raster-black"><option value="off">Off</option><option value="lines" selected>Contrast strokes</option><option value="shapes">Ink shapes · joined fill</option></select></label>
                         <p class="small quiet">Ink shapes preserves dark regions in line-art comics. Contrast strokes adds recovered lines over screening. Off still allows K screening.</p>
-                        <div id="raster-inks"></div>
-                        <p id="raster-assignment-hint" class="small" role="status" hidden></p>
-                        <p id="raster-hint" class="small quiet">Assign pens to channel roles. C may use turquoise. Colors are illustrative; ink mixing is not calibrated.</p>
+                        <p id="raster-hint" class="small quiet"></p>
                       </div>
                       <label
                         >Gradients<select id="gradients">
@@ -198,7 +201,7 @@
    <div id="preview-tools"><select id="view" aria-label="Preview view"><option value="pen">Pen footprints</option><option value="logical">Logical paint</option><option value="source">Original PDF</option></select><label class="loss-control"><input id="show-loss" type="checkbox" disabled>Lost details</label></div>
    <div id="notice" role="status" aria-live="polite"></div>
   </div>
-  <section id="work-status" aria-label="Progress"><progress id="work-progress" aria-label="Estimated progress" max="100" value="0"></progress><div class="progress-line"><span id="work-detail" role="status" aria-live="polite">Open a PDF to begin</span><button id="review-paper" type="button" hidden>Review paper</button><time id="progress-time"></time></div></section>
+  <section id="work-status" aria-label="Progress"><progress id="work-progress" aria-label="Estimated progress" max="100" value="0"></progress><div class="progress-line"><span id="work-detail" role="status" aria-live="polite">Open a PDF to begin</span><button id="review-paper" type="button" hidden>Review paper</button><button id="review-pens" type="button" hidden>Choose pens…</button><time id="progress-time"></time></div></section>
   <div class="export-bar">
    <div class="utility-actions">
     <details id="export-tools" class="tray"><summary aria-label="Downloads" title="Downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></summary>
@@ -213,18 +216,26 @@
    </div>
    <span id="dirty" class="sr-only"></span><span id="preview-zoom" class="sr-only">100%</span>
    <div class="studio-actions">
-    <button id="convert-button" type="submit" form="convert" disabled>Preview pen strokes</button>
+    <button id="convert-button" type="submit" form="convert" aria-describedby="dirty" disabled>Preview pen strokes</button>
     <button id="update-plot" type="button" disabled>Open plot ↗</button>
    </div>
   </div>
  </section>
- <section id="ink-drawer" aria-labelledby="ink-drawer-title" hidden><div class="ink-drawer-heading"><h2 id="ink-drawer-title">Pens &amp; mapping</h2><button id="close-inks" aria-label="Close pens and mapping">×</button></div><div class="ink-drawer-body">
-
-                    <button id="map-automatically" type="button" title="Choose the closest loaded color, then the closest measured diameter">Map automatically</button>
-                    <div id="inks"></div>
-                    <p id="ink-note" class="small quiet">Source inks are fixed. Select one to choose its output pen.</p>
-
-</div></section>
+ <section id="ink-drawer" aria-labelledby="ink-drawer-title" hidden>
+  <div class="ink-drawer-heading">
+   <h2 id="ink-drawer-title">Pens &amp; mapping</h2>
+   <div id="ink-modes" role="group" aria-label="Pen assignments" hidden>
+    <button type="button" id="document-inks" aria-pressed="true">Document inks</button>
+    <button type="button" id="image-inks" aria-pressed="false">Image pens</button>
+   </div>
+   <button id="close-inks" aria-label="Close pens and mapping">×</button>
+  </div>
+  <div class="ink-drawer-body">
+   <div id="ink-actions"><button id="map-automatically" type="button">Map automatically</button></div>
+   <div id="inks"></div>
+   <p id="ink-note" class="small quiet"></p>
+  </div>
+ </section>
 </main>
 <dialog id="page-picker" aria-labelledby="page-heading" aria-describedby="page-document">
  <div class="dialog-heading"><h2 id="page-heading">Choose a page</h2><button type="button" id="close-pages" aria-label="Close page thumbnails">×</button></div>

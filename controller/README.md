@@ -90,7 +90,8 @@ current page highlighted. Click a thumbnail or use arrow keys and Enter.
 Escape cancels. Use the arrows over the preview for adjacent pages or the
 **Received PDF page** list to jump by number. Each page keeps its own sheet,
 scale, rotation and offsets. Browsing leaves the recipe unchanged.
-**Preview pen strokes** converts only the selected page.
+**Preview pen strokes** converts only the selected page. When that page
+contains images, **Review images…** jumps to the image decision.
 
 **Replace source…** above Page & paper opens a revised PDF, SVG or image in a new
 tab with the current working settings, including unsaved edits. It copies paper
@@ -240,11 +241,19 @@ footprints to both source page and target printable area. Changing paper alone
 preserves scale and placement. The UI converts one selected page per revision.
 The API accepts multiple selected pages and all original pages remain available.
 
-The paired pen display shows immutable source inks above the recorded carousel.
+The **Document inks** view shows immutable source inks above the recorded carousel.
 Ordinary PDFs start with known loaded pens; automatic mapping chooses perceptually
 near colors, then nearby diameters. Grouping tames large source-style sets without
 changing source values. Explicit PDF layer bindings and source-style mappings
 carry stable identities, including multiple inks of the same color.
+
+After **Draw with pens**, use **Image pens…** to assign screening channels in
+the same drawer. Click a channel and then its pen, or use **Match closest pens**
+to fill all gaps at once. This leaves vector mappings and the carousel unchanged.
+The status above **Preview pen strokes** explains missing assignments and links
+to the controls. Hover over the disabled button for details. See
+[raster images](../docs/pdf-raster.md#preview-a-page-with-images) for the
+differences between Auto, Selected pens and explicit channels.
 
 PDF Studio assignments follow their selected physical slots. Editing a used
 slot's color or measured diameter updates the recipe's resolved output material
@@ -308,8 +317,8 @@ Idempotent retries compare the original upload bytes, including after conversion
 PDF); `source.pdf` downloads the PDF used by the converter. SVG/image sidecars are
 rejected because their PDF hash cannot name the original upload bytes. See
 [image intake and preview policy](../docs/pdf-raster.md) for resolution, orientation,
-transparency, sizing and defaults. Originals and wrapper PDFs are durable;
-the versioned `page-N-v2.png` previews and `page-N-thumb-v2.png` thumbnails are
+transparency, sizing and defaults. Originals and wrapper PDFs are durable.
+The versioned `page-N-v2.png` previews and `page-N-thumb-v2.png` thumbnails are
 rebuildable. `GET /api/v1/documents/{id}/pages/{page}?thumbnail=true` serves
 the small image for the zero-based page index. The chooser requests thumbnails
 as you scroll and can regenerate them for older uploads.
@@ -351,9 +360,12 @@ processes. `paper-fit-smoke.mjs` also accepts `PLOTLINE_BROWSER=firefox`; it che
 registered offsets, all four rotations in both viewpoints, dated readings, units,
 offline export and desktop/mobile dimensions. The controller unit tests cover
 finite pen footprints and offline estimates against stale measurements.
-`plot-smoke.mjs` covers
-the full simulated plotting lifecycle, and `pdf-raster-smoke.mjs` also checks
-opening the latest version from a superseded HPGL tab.
+`plot-smoke.mjs` covers the full simulated plotting lifecycle.
+`npm run test:pdf --prefix controller` includes a 24-page PDF with mixed
+orientations and an embedded image. Run `pdf-pages-smoke.mjs` or
+`pdf-raster-smoke.mjs` with `PLOTLINE_BROWSER=firefox` to repeat the page
+picker or image-pen checks in Firefox. The latter also checks opening the
+latest version from a superseded HPGL tab.
 `dev-server.py run` builds both Rust binaries for an isolated test session. The worker locates the
 project from the controller's build path; set `PLOTLINE_PDF_PROJECT` to the root
 of a complete deployed checkout if relocating the binary. It needs `.venv/bin/python`,
