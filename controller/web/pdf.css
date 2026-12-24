@@ -35,7 +35,7 @@ a{color:#1d6d70}.quiet,.small{color:var(--muted)}.small{font-size:12px}
 #work-detail.paper-issue,#work-detail.pen-issue,#raster-assignment-hint{color:#9a4a1c}
 .studio #work-detail.pen-issue{white-space:normal;line-height:1.25}
 #placement-status{overflow-wrap:anywhere;color:#24645b}#placement-status.warning{color:#9a4a1c}
-.placement-actions #fit{grid-column:1/-1}.studio .placement-actions button{font-size:12px;padding-inline:4px;text-wrap:balance}
+.studio .placement-actions button{font-size:12px;padding-inline:4px;text-wrap:balance}
 .controls p{font-size:11px;line-height:1.5;white-space:pre-line}.subtle{font-size:11px;width:100%}
 .canvas{position:absolute;inset:0;background:#e9ece4;overflow:hidden;touch-action:none;cursor:grab;outline-offset:-3px}
 .canvas.preview-dragging{cursor:grabbing}.canvas a{position:absolute;display:block;left:50%;top:50%;min-width:0;transform:translate(-50%,-50%);will-change:transform;box-shadow:0 2px 14px #2034211a}

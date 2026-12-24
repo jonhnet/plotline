@@ -92,7 +92,11 @@ sys.stdout.buffer.write(doc.tobytes())
  assert(requests.every(url=>url.includes('thumbnail=true')),'Browsing never submits work');
  // Resolve a mixed page on a phone. True process colors in unusable slots
  // must lose to the closest usable pens, whatever their names.
- await field('center-paper').click();await field('raster').selectOption('dither');
+ await field('fit').click();
+ const fitted=(await active()).recipe;
+ assert.deepEqual(fitted.pages.filter(p=>p.page_index!==1),initial.pages.filter(p=>p.page_index!==1));
+ await field('center-paper').click();assert.deepEqual((await active()).recipe,fitted);
+ await field('raster').selectOption('dither');
  assert(await field('convert-button').isDisabled());await field('review-pens').click();
  assert.equal(await field('inks').locator('.ink-role').count(),4);
  await page.screenshot({path:state+'/image-pens-mobile.png'});
@@ -117,5 +121,9 @@ sys.stdout.buffer.write(doc.tobytes())
  assert.equal(converted.result.pages[0].raster_images.length,1);
  await field('previous-page').click();assert(await field('update-plot').isDisabled());
  await field('next-page').click();assert(await field('update-plot').isEnabled());
+ await field('center-paper').click();assert(await field('update-plot').isEnabled(),'Centering again keeps the exact fit and preview');
+ await field('fit-printable').click();assert(await field('update-plot').isDisabled(),'A different fit needs a fresh preview');
+ await field('undo').click();assert(await field('update-plot').isEnabled());
+ assert.deepEqual((await active()).recipe,assigned);
  assert.deepEqual(errors,[]);console.log('PASS lazy thumbnails, page navigation, independent placements, mobile, persistence and single-page preview',state);
 }catch(error){console.error(logs);throw error;}finally{await browser?.close();server.kill('SIGTERM');await new Promise(r=>server.once('exit',r));}

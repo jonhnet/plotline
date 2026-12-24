@@ -201,32 +201,37 @@ Existing recipes keep their paper snapshots; unsupported old loading choices get
 a message before preparing a new plot. A different feed/platen arrangement uses
 nominal registration instead of reusing the old loading's measured device limits.
 
-**Fit to paper** scales and centers the whole rotated PDF page within the
-printable area, using the profile's existing content inset. To keep the current
-scale, choose **Center in printable area** or **Center on paper**. The latter
-gives the page equal opposing margins on the selected sheet, including any
-whitespace in the source page. With uneven plotter margins, a page can cross
-the printable boundary even when it is smaller than the drawing window.
-PDF Studio warns when this happens. Reduce the scale and center again to keep
-the whole page inside. The floating preview **Fit** only resets the view.
+**Fit to paper** scales and centers the whole rotated page on the physical
+sheet in one click. It reserves the wider of the left and right margins on
+both sides and does the same for top and bottom. **Fit to printable area**
+centers the page in the drawing window and can make it larger when the
+plotter margins are uneven. Both fits keep the page proportions, include
+source whitespace and leave the profile's content inset inside the window.
+
+To keep an exact scale, choose **Center on paper** or **Center in printable
+area**. These change only the offsets. If the page crosses a printable edge,
+PDF Studio points to the matching Fit button. The floating preview **Fit**
+only resets the view.
 
 On a controller, **Measure loaded paper first** defaults on. Each placement
 button requests a fresh HP7585 drawing window and intersects it with the
-selected printable area and registration limits. **Center on paper** uses this
-window only to check for overflow. The reading cannot identify the sheet edges.
-Choose the matching sheet and loading before fitting. The recipe keeps the
-selected media and the resulting placement. If the plotter is busy or
-unavailable, placement stays unchanged.
+selected printable area and registration limits. The reading cannot identify
+the sheet edges. Choose the matching sheet and loading before fitting. If
+the window leaves no room around the sheet center, **Fit to paper** leaves
+placement unchanged. Check the loading or choose **Fit to printable area**.
+The recipe keeps the selected media and the resulting placement. If the
+plotter is busy or unavailable, placement stays unchanged.
 Uncheck the option to work from the selected profile alone. Preview-only
 servers always use that profile. **Plot** checks the loaded limits again,
 including the final pen footprints.
 
-`node controller/scripts/pdf-paper-smoke.mjs` checks paper and loading changes,
-four HPGL registration directions, output clipping, Letter/E platen constraints,
-recipe persistence and narrow layouts in isolated state.
-`node controller/scripts/pdf-loaded-paper-smoke.mjs` checks measured placement,
-unavailable and late replies, and the full Plot flow on a fake transport. Set
-`PLOTLINE_BROWSER=firefox` to check Firefox. No physical plot is started.
+`node controller/scripts/pdf-paper-smoke.mjs` checks both fits, fixed-scale
+centering, four HPGL registration directions, output clipping, Letter/E platen
+constraints, recipe persistence and narrow layouts in isolated state.
+`node controller/scripts/pdf-loaded-paper-smoke.mjs` checks both fits against
+asymmetric windows, unavailable and late replies, and the full Plot flow on
+a fake transport. Set `PLOTLINE_BROWSER=firefox` to check Firefox. No physical
+plot is started.
 
 Page placement starts at scale 1, rotation 0 and top-left offset (0,0), unless an
 uploaded intent specifies otherwise. **PDF scale ×** means

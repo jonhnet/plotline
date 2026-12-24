@@ -105,7 +105,8 @@ function renderPlacement(target,issue,placed) {
   $('loaded-paper-option').hidden = !hardwareEnabled || !target;
   if (placementStatus && placementStatus.key !== placementKey(target)) placementStatus = null;
   const status = placementStatus;
-  $('fit').disabled = $('center').disabled = $('center-paper').disabled = !!issue || !!status?.pending;
+  for (const button of document.querySelectorAll('.placement-actions button'))
+    button.disabled = !!issue || !!status?.pending;
   let message = '', warning = false;
   if (status?.pending) message = 'Measuring the loaded drawing area…';
   else if (status?.error) {
@@ -125,7 +126,7 @@ function renderPlacement(target,issue,placed) {
     if (placed.some((v,i) => paperOffsetsMm[i] < status.rect[i] - 1e-7 ||
         paperOffsetsMm[i] + v > status.rect[i] + status.rect[i+2] + 1e-7)) {
       message += (message ? '\n' : '') + 'The page extends beyond the printable area. ' +
-        (status.onPaper ? 'Reduce the scale and center on paper again to keep the whole page inside.' : 'Use Fit to paper to resize it.');
+        (status.onPaper ? 'Use Fit to paper to resize it and keep it centered on the sheet.' : 'Use Fit to printable area to resize it.');
       warning = true;
     }
   }
@@ -158,10 +159,10 @@ function paperSummary() {
   $("paper-summary").textContent =
     `Placed page ${sizeText(placed)}\nTarget sheet ${sizeText(sheet)}\nTarget printable area ${sizeText(printable)}`;
   $("source-size-note").textContent =
-    `Scale 1× uses the received ${sizeText(source.source_size_mm)} PDF. Both centering options keep the current scale.`;
+    `Scale 1× uses the received ${sizeText(source.source_size_mm)} PDF.`;
   if(doc.inspection?.image_input){
     const input=doc.inspection.image_input;
-    $('source-size-note').textContent=`Original image: ${input.pixels.join(' × ')} pixels. Scale 1× uses ${input.resolution_ppi.map(v=>Math.round(v)).join(' × ')} pixels/inch (${sizeText(source.source_size_mm)}). Fit places it inside the selected sheet’s printable area.`;
+    $('source-size-note').textContent=`Original image: ${input.pixels.join(' × ')} pixels. Scale 1× uses ${input.resolution_ppi.map(v=>Math.round(v)).join(' × ')} pixels/inch (${sizeText(source.source_size_mm)}).`;
   }
   if(doc.inspection?.svg_input){
     $('source-size-note').textContent=`Original SVG page: ${sizeText(source.source_size_mm)}. Scale 1× preserves that page size. ${doc.inspection.svg_input.notes.join(' ')}`;
@@ -1326,12 +1327,12 @@ $("fill").onchange = () => {
 };
 $('map-automatically').onclick=mapAutomatically;
 $('stroke-mode').onchange=()=>{$('tolerance-label').hidden=$('stroke-mode').value==='pen';renderInks();dirty();};
-async function positionPage(action) {
+async function positionPage(action,center) {
   const fit = action === 'fit';
   if (!fit && !$('scale').reportValidity()) return;
   const page = sourcePage(), target = media();
   const measure = hardwareEnabled && !!target && $('use-loaded-paper').checked;
-  const status = {key:placementKey(target), pending:measure, onPaper:action === 'paper'};
+  const status = {key:placementKey(target), pending:measure, onPaper:center === 'paper'};
   placementStatus = status;
   let placement;
   try {
@@ -1349,15 +1350,14 @@ async function positionPage(action) {
     } else {
       status.rect = target?.printable_rect_mm || [0,0,...page.source_size_mm];
     }
-    // A measured window constrains drawing, but cannot locate the sheet edges.
-    const rect = status.onPaper && target ? [0,0,...target.sheet_size_mm] : status.rect;
-    placement = placePage(page.source_size_mm,number('rotation'),rect,
-      target?.content_inset_mm || 0,fit ? undefined : pageScale);
+    placement = placePage(page.source_size_mm,number('rotation'),status.rect,
+      target?.content_inset_mm || 0,fit ? undefined : pageScale,
+      status.onPaper ? target?.sheet_size_mm : undefined);
   } catch (error) {
     if (placementStatus !== status) return;
     status.pending = false;
     status.error = `Placement unchanged. ${error.message}` +
-      (measure ? ' Uncheck “Measure loaded paper first” to use the selected sheet alone.' : '');
+      (measure && !status.observation ? ' Uncheck “Measure loaded paper first” to use the selected sheet alone.' : '');
     paperSummary();
     updateGeneration();
     return;
@@ -1368,9 +1368,10 @@ async function positionPage(action) {
   status.key = placementKey(target);
   dirty();
 }
-$('fit').onclick = () => positionPage('fit');
-$('center').onclick = () => positionPage('printable');
-$('center-paper').onclick = () => positionPage('paper');
+$('fit').onclick = () => positionPage('fit','paper');
+$('fit-printable').onclick = () => positionPage('fit','printable');
+$('center-paper').onclick = () => positionPage('center','paper');
+$('center').onclick = () => positionPage('center','printable');
 $('use-loaded-paper').oninput = event => event.stopPropagation();
 $('use-loaded-paper').onchange = event => {
   event.stopPropagation();

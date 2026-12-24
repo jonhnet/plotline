@@ -78,9 +78,24 @@ try{
   await page.locator('#scale').fill(String(scale));await page.locator('#center-paper').click();
   const edge=(await selection()).placement;
   assert.equal(edge.scale,scale);near(edge.offset_mm,size.map(v=>v*(1-scale)/2));
-  assert.match(await page.locator('#placement-status').textContent(),/extends beyond the printable area/);
+  assert.match(await page.locator('#placement-status').textContent(),/extends beyond the printable area.*Fit to paper/);
   await page.locator('#center').click();assert(await page.locator('#placement-status').isHidden());
-  await page.locator('#fit').click();
+  // Both fits are single actions. The wider 39.425 mm margin plus the 1 mm
+  // inset limits a paper-centered page on whichever edge we loaded first.
+  await page.getByRole('button',{name:'Fit to printable area',exact:true}).click();
+  const printable=(await selection()).placement,[l,t,pw,ph]=changed.target_media.printable_rect_mm;
+  const maxScale=Math.min((pw-2)/size[0],(ph-2)/size[1]);
+  near([printable.scale,...printable.offset_mm],[maxScale,l+(pw-size[0]*maxScale)/2,t+(ph-size[1]*maxScale)/2]);
+  await page.locator('#center').click();assert.deepEqual((await selection()).placement,printable);
+  await page.getByRole('button',{name:'Fit to paper',exact:true}).click();
+  const fitted=await selection(),span=size[angle%180?1:0],paperScale=(span-2*40.425)/span;
+  assert.deepEqual(fitted.target_media,changed.target_media);
+  near([fitted.placement.scale,...fitted.placement.offset_mm],[paperScale,...size.map(v=>v*(1-paperScale)/2)]);
+  assert(paperScale<maxScale);
+  await page.locator('#center-paper').click();assert.deepEqual(await selection(),fitted);
+  assert(await page.locator('#placement-status').isHidden());
+  await page.locator('#undo').click();assert.deepEqual((await selection()).placement,printable);
+  await page.locator('#redo').click();assert.deepEqual(await selection(),fitted);
   await page.locator('#convert-button').click();await page.waitForFunction(()=>!document.getElementById('update-plot').disabled,null,{timeout:120000});
   const draft=(await api('/api/v1/documents/'+doc.id)).draft,job=await api('/api/jobs/'+draft.jobs[0].job_id);
   const reg=job.pdf.registration;assert.equal(reg.rotation,angle);near(reg.sheet_size_mm,[431.8,279.4]);
@@ -104,6 +119,11 @@ try{
  await page.locator('#scale').fill('0.4');await page.locator('#center-paper').click();
  const rotated=(await selection()).placement;
  near(rotated.offset_mm,[(215.9-.4*size[1])/2,(279.4-.4*size[0])/2]);
+ await page.locator('#fit').click();
+ const letterFit=(await selection()).placement;
+ near([letterFit.scale,...letterFit.offset_mm],[135.9/size[1],40,(279.4-135.9*size[0]/size[1])/2]);
+ assert.equal(letterFit.rotation_deg,270);
+ await page.locator('#undo').click();assert.deepEqual((await selection()).placement,rotated);
  await page.reload();await page.waitForFunction(()=>document.getElementById('sheet-loading').value==='180');assert.equal(await page.locator('#rotation').inputValue(),'270');
  assert.deepEqual((await selection()).placement,rotated);
  await page.locator('#save').click();await page.locator('#save-name').fill('Loading recipe');await page.locator('#save-form button[type=submit]').click();await page.waitForFunction(()=>document.getElementById('saved-state').textContent==='Saved');
@@ -127,7 +147,7 @@ try{
  await stale.addInitScript(snapshot=>sessionStorage.setItem('plotline-pdf-workspace',JSON.stringify(snapshot)),snapshot);
  await stale.goto(base+'/pdf?document='+doc.id);await stale.locator('#review-paper').waitFor();
  assert(await stale.locator('#convert-button').isDisabled());
- assert(await stale.locator('#center-paper').isDisabled());
+ for(const id of ['fit','fit-printable','center-paper','center'])assert(await stale.locator('#'+id).isDisabled());
  assert.match(await stale.locator('#work-detail').textContent(),/11 in to 36 in across the platen/);
  assert.doesNotMatch(await stale.locator('#work-detail').textContent(),/earlier choices/);
  assert.equal(await stale.locator('#work-progress').getAttribute('value'),'0');
@@ -140,5 +160,5 @@ try{
  assert.equal((await stale.locator('#work-status').boundingBox()).height,statusHeight);
  const corrected=await stale.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('plotline-pdf-workspace'));return s.documents.find(d=>d.key===s.active).recipe.pages[0];});
  assert.deepEqual(corrected.placement,sheet.placement,'Resolving paper loading does not edit artwork placement');
- assert.deepEqual(errors,[]);console.log('PASS paper turns, independent loading/artwork, all four registered device axes, clipping, Letter/E limits, undo/redo/reload/save/revert/page switching, stale-layout blocking reason and focused correction, mobile; artifacts',state);
+ assert.deepEqual(errors,[]);console.log('PASS both fits and exact-scale centering, all four registered axes, clipping, rotated Letter/E limits, undo/redo/reload/save/revert/page switching, stale-layout blocking reason and focused correction, mobile; artifacts',state);
 }catch(error){console.error(logs);throw error;}finally{await browser?.close();server.kill('SIGTERM');await new Promise(r=>server.once('exit',r));}

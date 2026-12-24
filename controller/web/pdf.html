@@ -56,11 +56,13 @@
                       /></label>
                     </div>
                     <label id="loaded-paper-option" hidden><input id="use-loaded-paper" type="checkbox" checked> Measure loaded paper first</label>
-                    <div class="pair placement-actions">
-                      <button id="fit" type="button" class="subtle" title="Scale and center the whole page inside the printable area">Fit to paper</button>
-                      <button id="center" type="button" class="subtle" title="Keep the current scale and center the page between the printable margins">Center in printable area</button>
+                    <div class="pair placement-actions" role="group" aria-label="Page placement" aria-describedby="placement-help">
+                      <button id="fit" type="button" class="subtle" title="Use the largest printable scale with equal opposite margins on the sheet">Fit to paper</button>
+                      <button id="fit-printable" type="button" class="subtle" title="Use the largest printable scale and center the page between the printable margins">Fit to printable area</button>
                       <button id="center-paper" type="button" class="subtle" title="Keep the current scale and center the page between the edges of the target sheet">Center on paper</button>
+                      <button id="center" type="button" class="subtle" title="Keep the current scale and center the page between the printable margins">Center in printable area</button>
                     </div>
+                    <p id="placement-help" class="small">Fit scales and centers the page. Center keeps your current scale.</p>
                     <p id="placement-status" role="status" class="small" hidden></p>
                     <p id="paper-summary" class="small"></p>
                     <p id="source-size-note" class="small quiet">

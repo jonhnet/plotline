@@ -7,11 +7,23 @@ export const platenWidth = (media,angle=sheetAngle(media)) => media.sheet_size_m
 export const fitsPlaten = width => width>=279.4-1e-6 && width<=914.4+1e-6;
 const clean = values => values.map(v=>Number(v.toFixed(6)));
 
-// Center the rotated source page. With no requested scale, fit that entire
-// page inside the inset. An explicit scale is preserved even for an oversize page.
-export function placePage([w,h],rotation,[x,y,width,height],inset,scale) {
+// The printable rectangle limits both fits. Supplying the physical sheet
+// changes the center, even when the limits come from a measured window.
+export function placePage([w,h],rotation,printable,inset,scale,sheetSize) {
   if(rotation%180)[w,h]=[h,w];
-  scale??=Math.min((width-2*inset)/w,(height-2*inset)/h);
+  const [x,y,width,height]=sheetSize ? [0,0,...sheetSize] : printable;
+  if(scale==null){
+    let mx=inset,my=inset;
+    if(sheetSize){
+      // Reserve the larger of each pair of opposing margins on both sides.
+      const [left,top,pw,ph]=printable;
+      mx+=Math.max(left,width-(left+pw));
+      my+=Math.max(top,height-(top+ph));
+      if(width<=2*mx || height<=2*my)
+        throw Error('No printable space around the paper center. Check the sheet and loading or use Fit to printable area.');
+    }
+    scale=Math.min((width-2*mx)/w,(height-2*my)/h);
+  }
   if(!Number.isFinite(scale)||scale<0.001)throw Error('The printable area is too small for this page. Check the target sheet and paper loading.');
   return {scale,offset_mm:[x+(width-w*scale)/2,y+(height-h*scale)/2]};
 }

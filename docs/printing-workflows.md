@@ -32,14 +32,19 @@ images, choose how to handle them in **Images & effects**. With **Draw with
 pens**, use [Image pens](pdf-raster.md#preview-a-page-with-images) to match
 the channels to loaded pens or assign them individually.
 
-To fit a PDF to loaded paper, select the matching target sheet and loading, then
-click **Fit to paper** with **Measure loaded paper first** checked. To keep the
-current scale, choose **Center in printable area** or **Center on paper**.
-The latter centers the entire source page between the sheet edges. Check the
-warning if a wide margin cuts into the page. All three actions can use the
-selected profile alone when working offline. Follow with **Preview
-pen strokes**, **Open plot ↗** and **Plot**. The plotter checks the paper again
-before drawing. If it changed, reload the intended paper or repeat the fit.
+Select the matching sheet and loading. With **Measure loaded paper first**
+checked, each placement uses a fresh reading. Uncheck it to use the selected
+sheet profile alone. Choose one action for the whole source page.
+
+| Page placement | Between the sheet edges | Between the printable margins |
+| --- | --- | --- |
+| Resize and center | **Fit to paper** | **Fit to printable area** |
+| Keep the current scale | **Center on paper** | **Center in printable area** |
+
+**Fit to paper** gives equal opposing margins on the sheet. Uneven plotter
+margins can give **Fit to printable area** more room. Follow with **Preview
+pen strokes**, **Open plot ↗** and **Plot**. The plotter checks the paper
+again before drawing. If it changed, reload the intended paper or repeat the fit.
 
 MapStudio already knows its conversion choices. Its normal Print flow does not
 stop in PDF Studio. Optional PDF downloads and conversion overrides remain under

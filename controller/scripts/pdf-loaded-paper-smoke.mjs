@@ -87,7 +87,7 @@ try {
   }
   assert(await field('use-loaded-paper').isChecked());
   await field('use-loaded-paper').uncheck();
-  await position('fit');
+  await position('fit-printable');
   near((await selection()).placement.scale,251.6/w);
   const old=await preview();
   assert.equal((await api('/api/device')).observation,null,'Opening and offline fitting never measure');
@@ -132,7 +132,7 @@ try {
   await ready;
   assert(await field('convert-button').isDisabled());
   assert(await field('update-plot').isDisabled());
-  assert(await field('center-paper').isDisabled());
+  for(const id of ['fit','fit-printable','center-paper','center'])assert(await field(id).isDisabled());
   await field('offset-y').fill('2.7');
   const sent=page.waitForResponse('**/api/plotter/check-paper');
   release();await sent;
@@ -145,7 +145,7 @@ try {
   await position('center');
   const centered=(await selection()).placement;
   assert.equal(centered.scale,.9);assert.equal(centered.rotation_deg,90);
-  assert.match(await field('placement-status').textContent(),/extends beyond/);
+  assert.match(await field('placement-status').textContent(),/extends beyond.*Fit to printable area/);
   near(centered.offset_mm[0],142.2-h*.45);near(centered.offset_mm[1],228.275-w*.45);
   await field('undo').click();near((await selection()).placement.offset_mm[1],68.58);
   await field('redo').click();assert.deepEqual((await selection()).placement,centered);
@@ -158,20 +158,47 @@ try {
   assert.equal(onPaper.placement.scale,.71);assert.equal(onPaper.placement.rotation_deg,90);
   near(onPaper.placement.offset_mm[0],(279.4-h*.71)/2);
   near(onPaper.placement.offset_mm[1],(431.8-w*.71)/2);
-  assert.match(await field('placement-status').textContent(),/Measured.*extends beyond/s);
+  assert.match(await field('placement-status').textContent(),/Measured.*extends beyond.*Fit to paper/s);
+  // The measured left edge is at 17.6 mm. Leave 1 mm inside that edge
+  // and the same 18.6 mm margin on the opposite side of the sheet.
+  await position('fit');
+  const rotated=(await selection()).placement;
+  near(rotated.scale,242.2/h);
+  near(rotated.offset_mm[0],18.6);
+  near(rotated.offset_mm[1],(431.8-w*rotated.scale)/2);
+  assert.equal(rotated.rotation_deg,90);
+  assert.doesNotMatch(await field('placement-status').textContent(),/extends beyond/);
+  await field('undo').click();assert.deepEqual(await selection(),onPaper);
   await field('use-loaded-paper').uncheck();
   await position('center-paper');
   assert.deepEqual(await selection(),onPaper);
   assert(await field('placement-status').isHidden());
   await field('use-loaded-paper').check();
   await field('rotation').selectOption('0');
-  await controls();
+  // A valid but very narrow window can miss the physical center entirely.
+  const previous=await selection();
+  await controls({limits:[-7541,0,7542,5014]});
   await position('fit');
-  const fitted=await selection(),scale=248.7/w;
+  assert.match(await field('placement-status').textContent(),/Placement unchanged.*paper center.*Fit to printable area/);
+  assert.deepEqual(await selection(),previous);
+  await position('fit-printable');
+  near((await selection()).placement.scale,123.35/w);
+  assert.doesNotMatch(await field('placement-status').textContent(),/unchanged|extends beyond/);
+  await controls();
+  await position('fit-printable');
+  const printable=(await selection()).placement;
+  near(printable.scale,248.7/w);
+  near(printable.offset_mm[0],17.25);
+  near(printable.offset_mm[1],227.9-h*printable.scale/2);
+  await position('fit');
+  const fitted=await selection(),scale=244.9/w;
   near(fitted.placement.scale,scale);
   near(fitted.placement.offset_mm[0],17.25);
-  near(fitted.placement.offset_mm[1],227.9-h*scale/2);
+  near(fitted.placement.offset_mm[1],215.9-h*scale/2);
   assert.deepEqual(fitted.target_media,initial.target_media);
+  await position('center-paper');
+  assert.deepEqual(await selection(),fitted);
+  assert.doesNotMatch(await field('placement-status').textContent(),/extends beyond/);
   assert((await field('scale').inputValue()).length<=10);
   await page.locator('.studio-preferences').evaluate(e=>e.open=true);
   await field('paper-unit').selectOption('mm');
@@ -191,7 +218,7 @@ try {
   assert.deepEqual(revision.intent.pages[0].placement,fitted.placement,'Rounded field displays must not round the submitted placement');
   const before=await fixture();
   assert.deepEqual(before.writes,[]);assert.equal(before.starts,0);
-  assert.deepEqual(before.queries,Array(5).fill(['OI;','OH;']).flat());
+  assert.deepEqual(before.queries,Array(10).fill(['OI;','OH;']).flat());
   const popup=context.waitForEvent('page');
   await field('update-plot').click();
   const hpgl=await popup;
@@ -206,7 +233,7 @@ try {
   assert.equal(after.starts,1);
   assert.deepEqual(after.queries.slice(before.queries.length, before.queries.length+2),['OI;','OH;']);
   assert.deepEqual(errors,[]);
-  console.log('PASS nominal refusal, decimal edits, offline and late replies, center, measured fit, registered preview and fake Plot',state);
+  console.log('PASS nominal refusal, decimal edits, offline and late replies, both measured fits, unreachable sheet center, registered preview and fake Plot',state);
 } catch(error) {
   console.error(state,logs);
   throw error;
