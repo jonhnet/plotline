@@ -132,9 +132,12 @@ Drag pans and wheel/pinch zooms around the pointer; **Fit page** resets inspecti
 These gestures, view choices and display units never change the recipe or request
 conversion. Map Studio adds **Edit map** and temporary Shift gestures for composition.
 
-The original view is a bounded-resolution raster for display; extraction and
-conversion retain vector geometry. Pen previews are zoomable SVGs from decoded
-HPGL with each ink's diameter. Mileage is attributed to inks and PDF layers.
+The original view uses a bounded-resolution image. Pen previews show decoded
+HPGL with each ink's diameter. On dense pages the server renders a page image
+and sharpens the visible area when you pause after zooming or panning.
+**Downloads → Open preview** opens the full SVG for the selected converted view.
+Changing documents, pages or views hides the old picture until the new one
+is ready. **Retry** reloads a failed image. Mileage is attributed to inks and PDF layers.
 
 When a broad pen loses fine lettering, use **Thin-detail thickening** under
 **Fills & strokes**. Start at **0.75**, then **Preview pen strokes**. Zero keeps
@@ -312,6 +315,7 @@ node controller/scripts/pdf-smoke.mjs
 node controller/scripts/pdf-workspace-smoke.mjs
 node controller/scripts/pdf-pages-smoke.mjs
 node controller/scripts/pdf-replacement-smoke.mjs
+node controller/scripts/pdf-dense-preview-smoke.mjs
 node controller/scripts/pdf-image-smoke.mjs
 node controller/scripts/pdf-svg-smoke.mjs
 node controller/scripts/navigation-smoke.mjs
@@ -831,6 +835,30 @@ the converter's reports; this importer does not yet ingest those sidecars.
 
 ## Responsive rendering
 
+### PDF Studio
+
+The server offers a PNG for each generated pen or logical SVG of at least
+2 MiB uncompressed. The size accounts for long paths with many segments.
+Opening that view renders an overview with a 1600-pixel long edge on demand,
+including for retained conversions compressed by the storage collector.
+The overview shares the preview retention budget and expires with the SVG.
+The original SVG, PDF and plot commands remain unchanged.
+
+After 160 ms without movement, a zoomed view can request a sharper crop
+with a 1920-pixel long edge. The crop uses fractions of the review viewBox
+including the paper margins and a little extra room to pan. The loss overlay
+stays aligned with the full review. Crops are transient. One renderer at a
+time streams the generated geometry and can retain one recently parsed page
+within a 48 MiB estimate. The browser keeps the previous dense image and its
+last detail in memory for a quick return. User document responses keep
+`Cache-Control: no-store`.
+
+Run `PLOTLINE_BROWSER=firefox PLOTLINE_PREVIEW_STROKES=1000000 node controller/scripts/pdf-dense-preview-smoke.mjs`
+after the PDF setup above to exercise the larger synthetic case. The default
+uses Chromium and 60,000 extra strokes.
+
+### HPGL Studio
+
 The previous browser inserted the full SVG into the page and changed its
 viewBox on every wheel event. Roosevelt alone has 428,097 decoded points.
 The new preview parses the generated SVG into chunked `Path2D` geometry in a
@@ -840,9 +868,12 @@ in an animation frame; after 140 ms without input, the worker refines the view.
 There is at most one render in flight and only the latest requested view is
 retained. Geometry outside the view is culled in chunks. Bitmaps are bounded
 to 4096 pixels per side and at most 2× device pixel ratio. Old bitmaps are
-consumed/closed, and changing jobs terminates the old worker. Library thumbnails
+consumed/closed, and changing jobs terminates the old worker. A single previous
+frame can be reused when the job, view, viewport dimensions, appearance and
+physical pen settings still match. A change loads the geometry again. Fetching
+links to the source document runs independently of drawing. Library thumbnails
 are small PNGs produced by one additional background worker at a time while the
-Open dialog is visible. Inactive tabs retain choices, not live rendering workers.
+Open dialog is visible.
 
 This requires a browser supporting module workers, OffscreenCanvas 2D and
 ImageBitmap rendering. There is no main-thread vector fallback. The parser

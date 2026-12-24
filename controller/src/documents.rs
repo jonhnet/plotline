@@ -1,4 +1,5 @@
 //! Durable PDF originals and immutable review conversions. No plotter access.
+use crate::preview;
 use crate::store::{MAX_BYTES, Store};
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -35,6 +36,7 @@ struct App {
     publication: Arc<Mutex<()>>,
     uploads: Arc<Mutex<()>>,
     scheduled: Arc<Mutex<HashSet<String>>>,
+    previews: Arc<tokio::sync::Mutex<preview::Cache>>,
 }
 struct ScheduledWork(Arc<Mutex<HashSet<String>>>, String);
 impl Drop for ScheduledWork {
@@ -883,6 +885,7 @@ pub fn router(store: Store) -> Router {
         publication: Arc::new(Mutex::new(())),
         uploads: Arc::new(Mutex::new(())),
         scheduled: Arc::new(Mutex::new(HashSet::new())),
+        previews: Default::default(),
     };
     start_intake(app.clone());
     crate::storage::start(app.store.root.clone(), app.project.clone());
@@ -920,6 +923,15 @@ pub fn router(store: Store) -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../web/pdf-recipe.js"),
+                )
+            }),
+        )
+        .route(
+            "/pdf-preview.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../web/pdf-preview.js"),
                 )
             }),
         )
@@ -1532,6 +1544,23 @@ fn conversion_status(path: &FsPath) -> Result<Value> {
                     .iter()
                     .all(|file| crate::storage::exists(&directory.join(file)))
             );
+            if page["preview_available"] == true {
+                for mode in ["pen", "logical"] {
+                    let file = directory.join(format!("{mode}.svg"));
+                    if preview::dense(&file) {
+                        if page["preview_aspect"].is_null()
+                            && let Ok(ratio) = preview::aspect(&file)
+                        {
+                            page["preview_aspect"] = json!(ratio);
+                        }
+                        page["artifacts"][format!("{mode}_preview")] = json!(format!(
+                            "/api/v1/conversions/{}/pages/{}/{mode}.png",
+                            path.file_name().unwrap().to_string_lossy(),
+                            page["page_index"]
+                        ));
+                    }
+                }
+            }
             if !crate::storage::exists(&directory.join("report.json")) {
                 page["artifacts"]
                     .as_object_mut()
@@ -1674,15 +1703,34 @@ async fn source_preview(
     })
     .await
 }
+#[derive(serde::Deserialize)]
+struct ArtifactOptions {
+    crop: Option<String>,
+}
 async fn artifact(
     State(app): State<App>,
     Path((id, page, name)): Path<(String, u32, String)>,
+    Query(options): Query<ArtifactOptions>,
 ) -> Result<Response, Error> {
     let mime = match name.as_str() {
+        "logical.png" | "pen.png" => "image/png",
         "source.svg" | "logical.svg" | "pen.svg" | "loss.svg" => "image/svg+xml",
         "report.json" | "summary.json" => "application/json",
         "plot.hpgl" => "application/vnd.hp-hpgl",
         _ => return Err(Error(StatusCode::NOT_FOUND, "Unknown artifact".into())),
+    };
+    let crop = options
+        .crop
+        .as_deref()
+        .map(preview::Crop::parse)
+        .transpose()
+        .map_err(bad)?;
+    // Wait asynchronously before taking a blocking task and maintenance
+    // lease. Abandoned crop requests can drop out of this queue.
+    let mut renderer = if mime == "image/png" {
+        Some(app.previews.clone().lock_owned().await)
+    } else {
+        None
     };
     blocking(app, move |app| {
         let path = id_path(&app.store.root, "conversions", &id)?;
@@ -1690,11 +1738,14 @@ async fn artifact(
             read(&path.join("record.json"))?["status"] == "ready",
             "Conversion is not ready"
         );
-        let file = path.join(format!("page-{page}")).join(name);
+        let mut file = path.join(format!("page-{page}")).join(name);
+        if renderer.is_some() {
+            file.set_extension("svg");
+        }
         crate::storage::touch(&path);
         if !crate::storage::exists(&file) {
             return Ok(Error(
-                if mime == "image/svg+xml" {
+                if mime.starts_with("image/") {
                     StatusCode::GONE
                 } else {
                     StatusCode::NOT_FOUND
@@ -1702,6 +1753,26 @@ async fn artifact(
                 "Artifact not retained; rebuild previews from the saved PDF and settings".into(),
             )
             .into_response());
+        }
+        if let Some(cache) = &mut renderer {
+            let bytes = if crop.is_some() {
+                cache.render(&file, crop)?
+            } else {
+                let overview = file.with_file_name(format!(
+                    "{}-overview-v1.png",
+                    file.file_stem().unwrap().to_string_lossy()
+                ));
+                if let Ok(bytes) = fs::read(&overview) {
+                    bytes
+                } else {
+                    let bytes = cache.render(&file, None)?;
+                    if crate::storage::exists(&file) {
+                        let _ = write(&overview, &bytes);
+                    }
+                    bytes
+                }
+            };
+            return Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response());
         }
         Ok(([(header::CONTENT_TYPE, mime)], crate::storage::read(file)?).into_response())
     })
@@ -1813,6 +1884,7 @@ mod tests {
             publication: Arc::new(Mutex::new(())),
             uploads: Arc::new(Mutex::new(())),
             scheduled: Arc::new(Mutex::new(HashSet::new())),
+            previews: Default::default(),
         }
     }
     #[test]

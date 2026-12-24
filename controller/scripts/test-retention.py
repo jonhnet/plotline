@@ -35,7 +35,8 @@ class RetentionTest(unittest.TestCase):
                   source_sha256=hashlib.sha256(b'original PDF').hexdigest()))
         self.json(directory / 'intent.json', {'recipe': 'must survive'})
         page = directory / 'page-0'; page.mkdir()
-        for name in ('events.json', 'report.json', 'summary.json', 'pen.svg', 'logical.svg', 'source.svg', 'plot.hpgl'):
+        for name in ('events.json', 'report.json', 'summary.json', 'pen.svg', 'logical.svg',
+                     'source.svg', 'plot.hpgl', 'pen-overview-v1.png', 'logical-overview-v1.png'):
             (page / name).write_bytes(name.encode() * 1000)
         return original, directory, page
 
@@ -55,6 +56,8 @@ class RetentionTest(unittest.TestCase):
         self.assertEqual(result['preview_retained_bytes'], 0)
         self.assertFalse((page / 'events.json').exists())
         self.assertFalse((page / 'pen.svg.gz').exists())
+        self.assertFalse((page / 'pen-overview-v1.png').exists())
+        self.assertFalse((page / 'logical-overview-v1.png').exists())
         self.assertEqual(gzip.decompress((page / 'plot.hpgl.gz').read_bytes()), hpgl)
         self.assertEqual((original / 'source.pdf').read_bytes(), b'original PDF')
         self.assertEqual(load(directory / 'intent.json'), {'recipe': 'must survive'})

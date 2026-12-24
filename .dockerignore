@@ -100,6 +100,10 @@ controller/src/**
 !controller/src/patterns.rs
 !controller/src/plot.rs
 !controller/src/prepare.rs
+!controller/src/preview.rs
+!controller/src/preview/
+controller/src/preview/**
+!controller/src/preview/tests.rs
 !controller/src/progress.rs
 !controller/src/recovery.rs
 !controller/src/serial.rs
@@ -122,6 +126,7 @@ controller/web/**
 !controller/web/index.html
 !controller/web/pdf-paper.js
 !controller/web/pdf-pens.js
+!controller/web/pdf-preview.js
 !controller/web/pdf-recipe.js
 !controller/web/pdf.css
 !controller/web/pdf.html

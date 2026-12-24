@@ -3,6 +3,7 @@ import {studioNavigation,openStudio,sourceLinks} from '/studio-navigation.js';
 import {usablePen,outputSlot,entrySources,resolveRecipePens,slotMaterial,unavailableSlots,recipeKey,screenPenChoices,rasterChannels,rasterRoleLabel,rasterAssignmentIssue,closestImagePen} from '/pdf-pens.js';
 import {renderPreviewControls,migrateStudioStorage,stable,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,editHistory,renderStudioProgress,wireStudioTrays,studioNotice as notice} from '/studio.js';
 import {previewNavigation} from '/preview-navigation.js';
+import {pdfPreview} from '/pdf-preview.js';
 import {fitsLoading,loadingIssue,profileOptions,sameSheet} from '/paper-catalog.js';
 import {sheetAngle,sheetAxes,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
 import {replaceSourceRecipe} from '/pdf-recipe.js';
@@ -771,7 +772,7 @@ function activateEntry(entry){
   stashEntry();clearTimeout(poll);selectionToken++;lastEdit=null;notice();
   activeEntry=entry;doc=entry?.source||null;current=entry?.current||null;posting=!!entry?.posting;updatingPlot=entry?.updatingPlot||null;
   $('empty').hidden=!!entry;$('review').hidden=!entry;
-  if(!entry){syncAddress();$('preview-link').removeAttribute('href');$('preview').removeAttribute('src');$('preview').hidden=true;documentState();updateGeneration();renderProgress();remember();return;}
+  if(!entry){syncAddress();preview.show();renderLoss();documentState();updateGeneration();renderProgress();remember();return;}
   stylePages=entry.stylePages||doc.inspection?.pages||[];
   $('page').replaceChildren(...(doc.inspection?.pages||[]).map(p=>new Option(String(p.page_index+1),p.page_index)));
   $('original').href=`/api/v1/documents/${doc.id}/${doc.original_format?'original':'source.pdf'}`;
@@ -779,9 +780,10 @@ function activateEntry(entry){
   $('original').textContent=doc.original_format==='svg'?'Original SVG ↓':`${sourceLabel} ↓`;
   $('view').querySelector('option[value="source"]').textContent=sourceLabel;
   $('document-detail').textContent=`${doc.name} · ${doc.inspection?.pages.length||'?'} pages · ${(doc.bytes/1024).toFixed(1)} KB`;
-  $('view').value=entry.view||'pen';navigation.set(entry.navigation||{scale:1,x:0,y:0});
+  $('view').value=entry.view||'pen';
   applyRecipe();renderProgress();document.querySelector('.controls').scrollTop=entry.scroll||0;
   if(doc.status!=='ready'){renderPreview();updateGeneration();}
+  navigation.set(entry.navigation||{scale:1,x:0,y:0});
   syncAddress();
   if(doc.status==='error')notice(doc.error);else if(doc.intent_error)notice(doc.intent_error);
   else if(entry.replacementNote){notice(entry.replacementNote);delete entry.replacementNote;}
@@ -864,6 +866,7 @@ async function closeDocument(entry){
   }
   const index=workspaceDocs.indexOf(entry);workspaceDocs.splice(index,1);
   if(entry===activeEntry)activateEntry(workspaceDocs[Math.min(index,workspaceDocs.length-1)]||null);
+  preview.forget();
   remember();documentState();renderLibrary();
 }
 function unusedName(name){const names=new Set(libraryItems.map(i=>i.title.toLocaleLowerCase()));let result=name,n=2;while(names.has(result.toLocaleLowerCase()))result=name.slice(0,150)+` (${n++})`;return result;}
@@ -987,14 +990,13 @@ function renderPreview() {
   const url = !doc.inspection ? null : ready
     ? `/api/v1/conversions/${current.id}/pages/${index}/${mode}.svg`
     : `/api/v1/documents/${doc.id}/pages/${index}?v=2`;
-  if(url){
-    if ($("preview").getAttribute("src") !== url) $("preview").src = url;
-    $("preview-link").href = url;$("preview-open").href = url;
-  }else{
-    $("preview").removeAttribute('src');$("preview-link").removeAttribute('href');$("preview-open").removeAttribute('href');
-  }
+  const unavailable = doc.status === 'error';
+  const label = !url ? (unavailable ? 'Page preview unavailable.' : 'Reading document…')
+    : !ready ? `Loading page ${index + 1}…`
+    : {pen:'Loading pen footprints…',logical:'Loading logical paint…',source:'Loading original…'}[mode];
+  preview.show({url, label, unavailable, conversion:ready && current.id, aspect:ready && page.preview_aspect,
+    raster:ready && page.artifacts?.[mode + '_preview']});
   if(!ready)$("hpgl").removeAttribute('href');
-  $("preview").hidden = !doc.inspection;
   renderLoss();
   renderProgress();
   $("caption").textContent = !doc.inspection ? '' : !ready
@@ -1289,24 +1291,28 @@ $('page-thumbnails').onclick=$('browse-pages').onclick=()=>{
 };
 $('close-pages').onclick=()=>$('page-picker').close();
 $('view').onchange=()=>{if(activeEntry)activeEntry.view=$('view').value;renderPreview();remember();};
-const previewCanvas=document.querySelector('.canvas');
-const navigation=previewNavigation(previewCanvas,{
+// A sweep may expire previews after this tab loaded its revision metadata.
+const preview = pdfPreview(async (id, stillCurrent) => {
+  try {
+    const row = await api(`/api/v1/conversions/${id}`);
+    if (!stillCurrent() || current?.id !== id) return;
+    if (row.result?.pages?.find(p => p.page_index === number('page'))?.preview_available === false) {
+      current = activeEntry.current = row;
+      renderPreview();
+      updateGeneration();
+    }
+  } catch { /* Keep the retry control if the service is offline. */ }
+});
+const navigation=previewNavigation($('review'),{
   enabled:()=>Boolean(doc?.inspection),
   onChange:({scale,x,y})=>{
     $("preview-link").style.transform=`translate(-50%,-50%) translate(${x}px,${y}px) scale(${scale})`;
     $("preview-zoom").textContent=`${Math.round(scale*100)}%`;
+    preview.moved(scale);
     if(activeEntry)activeEntry.navigation={scale,x,y};
   }
 });
-function fitPreview() {
-  const image=$("preview");
-  if(!image.naturalWidth||!image.naturalHeight)return;
-  const width=Math.min(previewCanvas.clientWidth-2,(previewCanvas.clientHeight-2)*image.naturalWidth/image.naturalHeight);
-  $("preview-link").style.width=Math.max(1,width)+"px";
-}
-$("preview").onload=()=>{fitPreview();renderLoss();};
 $('show-loss').onchange=renderLoss;
-new ResizeObserver(fitPreview).observe(previewCanvas);
 $("convert").oninput = event => {if(event.target.id==='sheet-loading')return;if(event.target.id==='raster-fullness'){$('raster-fullness-value').textContent=$('raster-fullness').value+'%';$('raster-falloff').disabled=number('raster-fullness')===100;}dirty(event);};
 $("convert").onchange = event => {if(['raster','raster-palette','raster-screening','raster-black'].includes(event.target.id))rasterControls();dirty(event);};
 ["x", "y"].forEach((axis, i) => {
@@ -1393,17 +1399,3 @@ try {
 } catch (error) {
   notice(error.message);
 }
-
-// A sweep may expire the cache after this tab loaded its revision metadata.
-$("preview").onerror = async () => {
-  const id = current?.id;
-  if (!id || !$("preview").getAttribute("src")?.startsWith('/api/v1/conversions/')) return;
-  try {
-    const response = await fetch(`/api/v1/conversions/${id}`);
-    if (!response.ok || current?.id !== id) return;
-    const row = await response.json();
-    if (row.result?.pages?.find(p=>p.page_index===number('page'))?.preview_available===false) {
-      current=row; renderPreview(); updateGeneration();
-    }
-  } catch (_) { /* Keep the existing error display if the service is offline. */ }
-};

@@ -23,7 +23,8 @@ DEFAULTS = Path(__file__).resolve().parents[1] / 'retention-policy.json'
 UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 DIAGNOSTICS = ('events.json', 'input.events.json', 'extraction.json', 'coverage.svg',
                'hpgl.svg', 'comparison.svg', 'visible.svg', 'planned.svg', 'detail-loss.svg')
-PREVIEWS = ('source.svg', 'logical.svg', 'pen.svg', 'loss.svg')
+PREVIEWS = ('source.svg', 'logical.svg', 'pen.svg', 'loss.svg',
+            'pen-overview-v1.png', 'logical-overview-v1.png')
 SUMMARY_FIELDS = ('document_inks', 'engine', 'geos', 'metrics', 'palette', 'pen_widths_pt',
                   'routing', 'scope', 'settings', 'timing', 'validation_definitions',
                   'verification', 'by_ink', 'by_feature', 'detail_loss', 'visible_paints_without_paths')

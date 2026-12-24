@@ -227,6 +227,18 @@
         "repository": "https://github.com/dtolnay/anyhow"
       },
       {
+        "name": "arrayref",
+        "version": "0.3.9",
+        "license": "BSD-2-Clause",
+        "repository": "https://github.com/droundy/arrayref"
+      },
+      {
+        "name": "arrayvec",
+        "version": "0.7.9",
+        "license": "MIT OR Apache-2.0",
+        "repository": "https://github.com/bluss/arrayvec"
+      },
+      {
         "name": "atomic-waker",
         "version": "1.1.2",
         "license": "Apache-2.0 OR MIT",
@@ -267,6 +279,12 @@
         "version": "3.20.3",
         "license": "MIT OR Apache-2.0",
         "repository": "https://github.com/fitzgen/bumpalo"
+      },
+      {
+        "name": "bytemuck",
+        "version": "1.25.2",
+        "license": "Zlib OR Apache-2.0 OR MIT",
+        "repository": "https://github.com/Lokathor/bytemuck"
       },
       {
         "name": "bytes",
@@ -327,6 +345,12 @@
         "version": "2.5.0",
         "license": "Apache-2.0 OR MIT",
         "repository": "https://github.com/smol-rs/fastrand"
+      },
+      {
+        "name": "fdeflate",
+        "version": "0.3.7",
+        "license": "MIT OR Apache-2.0",
+        "repository": "https://github.com/image-rs/fdeflate"
       },
       {
         "name": "flate2",
@@ -552,6 +576,12 @@
       },
       {
         "name": "miniz_oxide",
+        "version": "0.8.9",
+        "license": "MIT OR Zlib OR Apache-2.0",
+        "repository": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide"
+      },
+      {
+        "name": "miniz_oxide",
         "version": "0.9.1",
         "license": "MIT OR Zlib OR Apache-2.0",
         "repository": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide"
@@ -587,6 +617,12 @@
         "repository": "https://github.com/taiki-e/pin-project-lite"
       },
       {
+        "name": "png",
+        "version": "0.18.1",
+        "license": "MIT OR Apache-2.0",
+        "repository": "https://github.com/image-rs/image-png"
+      },
+      {
         "name": "potential_utf",
         "version": "0.1.6",
         "license": "Unicode-3.0",
@@ -597,6 +633,12 @@
         "version": "1.0.107",
         "license": "MIT OR Apache-2.0",
         "repository": "https://github.com/dtolnay/proc-macro2"
+      },
+      {
+        "name": "quick-xml",
+        "version": "0.38.4",
+        "license": "MIT",
+        "repository": "https://github.com/tafia/quick-xml"
       },
       {
         "name": "quote",
@@ -719,6 +761,12 @@
         "repository": "https://github.com/storyyeller/stable_deref_trait"
       },
       {
+        "name": "strict-num",
+        "version": "0.1.1",
+        "license": "MIT",
+        "repository": "https://github.com/RazrFalcon/strict-num"
+      },
+      {
         "name": "syn",
         "version": "3.0.9",
         "license": "MIT OR Apache-2.0",
@@ -741,6 +789,18 @@
         "version": "3.27.0",
         "license": "MIT OR Apache-2.0",
         "repository": "https://github.com/Stebalien/tempfile"
+      },
+      {
+        "name": "tiny-skia",
+        "version": "0.12.0",
+        "license": "BSD-3-Clause",
+        "repository": "https://github.com/linebender/tiny-skia"
+      },
+      {
+        "name": "tiny-skia-path",
+        "version": "0.12.0",
+        "license": "BSD-3-Clause",
+        "repository": "https://github.com/linebender/tiny-skia/tree/master/path"
       },
       {
         "name": "tinystr",
@@ -1583,7 +1643,7 @@
   },
   "inputs": {
     "Cargo.lock": "10b54a0bb43458ff53d8e41a36375e37cb09195608801bd6f82976817a6bfed0",
-    "controller/Cargo.lock": "ec1ef211ecf2787f769728ceb4b4ce7c203250a260d91ab639c1683ff10a419c",
+    "controller/Cargo.lock": "87af80349f62814bd3adbe51e52627848cf68c01678436722a7e222004c7ccd8",
     "controller/package-lock.json": "dfda3c996656a12fd8bcfa69916e3eab1c2efaa71423b7bf9e26f5142f3dd075",
     "native/cartographer-geometry/Cargo.lock": "d23b7eb5558db7c103ef8d3e16056881ac1042edf9b2d6ccc815be5d93353431",
     "package-lock.json": "e292a6b08f62a692ad5d77227d6e6aec4923340a3888491b7e8a41748f58c3f3",

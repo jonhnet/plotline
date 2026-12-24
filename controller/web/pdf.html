@@ -190,7 +190,9 @@
   <div class="preview-area">
    <div id="empty"><h1>PDF Studio</h1><p>Open a PDF to choose its pen recipe.</p><button id="empty-open">Open…</button></div>
    <div class="canvas" id="review" tabindex="0" aria-label="PDF preview. Drag to pan; scroll or pinch to zoom." hidden>
-    <a id="preview-link" href="#" target="_blank" rel="noopener"><img id="preview" alt="PDF page preview"><div id="loss-overlay" aria-hidden="true" hidden></div></a>
+    <a id="preview-link" target="_blank" rel="noopener" hidden><img id="preview" alt="PDF page preview" decoding="async"><div id="loss-overlay" aria-hidden="true" hidden></div></a>
+    <div id="preview-loading" role="status" hidden><span id="preview-message"></span><button id="preview-retry" type="button" hidden>Retry</button></div>
+    <div id="preview-refining" role="status" hidden>Refining preview…</div>
    </div>
    <nav id="page-nav" aria-label="PDF pages" hidden>
     <button type="button" id="previous-page" aria-label="Previous page" title="Previous page">‹</button>

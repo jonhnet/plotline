@@ -26,8 +26,15 @@ Source previews use a 1600-pixel long edge; positioned source comparisons use
 300-ppi image must not become a tiny thumbnail stretched across the viewport.
 These bounded display rasters do not feed pen conversion. Existing unconverted
 documents lazily regenerate the versioned preview without changing their saved
-source, inspection or settings. Earlier immutable conversion previews retain
-their original rendering until a new conversion is requested.
+source, inspection or settings.
+
+For dense **Pen footprints** and **Logical paint** views, PDF Studio loads a
+page image rendered from the saved SVG. Pan or zoom immediately. When you pause,
+the visible region sharpens using the original paths. Switching back to the
+previous dense drawing can reuse the zoomed view. **Downloads → Open preview**
+opens the full SVG. This also works with retained conversions from earlier
+sessions. No extra pen conversion is needed. See
+[preview rendering](../controller/README.md#responsive-rendering).
 
 ## Preview a page with images
 

@@ -15,6 +15,17 @@ pub fn exists(path: &Path) -> bool {
     path.is_file() || archive(path).is_file()
 }
 
+/// Large previews can be read incrementally, including during archival.
+pub fn open(path: &Path) -> io::Result<Box<dyn Read>> {
+    match fs::File::open(path) {
+        Ok(file) => Ok(Box::new(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Box::new(
+            flate2::read::MultiGzDecoder::new(fs::File::open(archive(path))?),
+        )),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let path = path.as_ref();
     if path.extension().is_some_and(|s| s == "gz") {

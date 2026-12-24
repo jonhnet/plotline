@@ -12,6 +12,7 @@ mod media;
 mod patterns;
 mod plot;
 mod prepare;
+mod preview;
 mod progress;
 mod recovery;
 mod serial;
