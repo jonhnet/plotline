@@ -137,8 +137,10 @@ impl Cache {
         let mut data = Vec::new();
         let mut png = png::Encoder::new(&mut data, paper.width(), paper.height());
         png.set_color(png::ColorType::Rgb);
-        png.set_compression(png::Compression::Fast);
-        png.set_filter(png::Filter::Adaptive);
+        // Dither screens repeat whole ink colors. Compress those RGB
+        // triples directly without converting them to neighbor differences.
+        png.set_deflate_compression(png::DeflateCompression::Level(1));
+        png.set_filter(png::Filter::NoFilter);
         png.write_header()?.write_image_data(&rgb)?;
         Ok(data)
     }
@@ -160,10 +162,16 @@ enum Operation {
 
 impl Operation {
     fn size(&self) -> usize {
-        // Allow for spare vector capacity, verbs, points and allocations.
+        // Allow for spare capacity in the operation list. A tiny-skia path
+        // grows two separate vectors. Round each allocation up to its next
+        // power of two instead of charging every path twice its length.
         size_of::<Self>() * 2
             + match self {
-                Self::Shape(_, path) => path.len() * 20 + 64,
+                Self::Shape(_, path) => {
+                    size_of_val(path.verbs()).next_power_of_two()
+                        + size_of_val(path.points()).next_power_of_two()
+                        + 64
+                }
                 _ => 0,
             }
     }

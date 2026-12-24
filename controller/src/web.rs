@@ -839,38 +839,73 @@ async fn plot_estimate(
     Ok(Json(estimate))
 }
 
-async fn asset(app: App, id: String, name: &'static str) -> Result<Vec<u8>, ApiError> {
-    blocking(
+async fn preview(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    // Take the browser's explicit gzip offer. Leave weighted preferences
+    // (including gzip;q=0) and unfamiliar encodings on the decoded path.
+    let gzip = headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|h| h.split(','))
+        .any(|s| s.trim().eq_ignore_ascii_case("gzip"));
+    let (bytes, compressed) = blocking(
         app,
         move |s| {
             let path = s.path(&id)?;
             crate::storage::touch(&path);
-            if name == "preview.svg" && !crate::storage::exists(&path.join(name)) {
-                let job = s.get(&id)?;
-                let source = crate::storage::read_to_string(path.join("source.hpgl"))?;
-                return Ok(crate::hpgl::parse(&source, job.units_per_mm)?
-                    .svg()
-                    .into_bytes());
+            let file = path.join("preview.svg");
+            // A plain file takes precedence during archival. Once the
+            // collector has verified the archive, send it as stored.
+            if !file.is_file() {
+                let archive = crate::storage::archive(&file);
+                if !archive.is_file() {
+                    let job = s.get(&id)?;
+                    let source = crate::storage::read_to_string(path.join("source.hpgl"))?;
+                    let svg = crate::hpgl::parse(&source, job.units_per_mm)?.svg();
+                    return Ok((svg.into_bytes(), false));
+                }
+                if gzip {
+                    return Ok((std::fs::read(archive)?, true));
+                }
             }
-            Ok(crate::storage::read(path.join(name))?)
+            Ok((crate::storage::read(file)?, false))
         },
         StatusCode::NOT_FOUND,
     )
-    .await
-}
-async fn preview(
-    State(app): State<App>,
-    Path(id): Path<String>,
-) -> Result<impl IntoResponse, ApiError> {
-    Ok((
-        [(header::CONTENT_TYPE, "image/svg+xml")],
-        asset(app, id, "preview.svg").await?,
-    ))
+    .await?;
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::VARY, "Accept-Encoding"),
+        ],
+        bytes,
+    )
+        .into_response();
+    if compressed {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_ENCODING, "gzip".parse().unwrap());
+    }
+    Ok(response)
 }
 async fn source(
     State(app): State<App>,
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let bytes = blocking(
+        app,
+        move |s| {
+            let path = s.path(&id)?;
+            crate::storage::touch(&path);
+            Ok(crate::storage::read(path.join("source.hpgl"))?)
+        },
+        StatusCode::NOT_FOUND,
+    )
+    .await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/octet-stream"),
@@ -879,7 +914,7 @@ async fn source(
                 "attachment; filename=original.hpgl",
             ),
         ],
-        asset(app, id, "source.hpgl").await?,
+        bytes,
     ))
 }
 
@@ -1099,6 +1134,64 @@ mod tests {
         assert!(preview_plan(&store, &raw.id, raw_setup.clone()).is_ok());
         raw_setup.window = "reported".into();
         assert!(preview_plan(&store, &raw.id, raw_setup).is_err());
+    }
+
+    #[tokio::test]
+    async fn archived_job_previews_can_travel_as_gzip() {
+        use flate2::{Compression, write::GzEncoder};
+        use std::{fs, io::Write};
+
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(temp.path().to_owned()).unwrap();
+        let job = store
+            .import("test.hpgl", b"IN;SP1;PU0,0;PD40,40;PU;SP0;", 40.)
+            .unwrap();
+        let path = store.path(&job.id).unwrap().join("preview.svg");
+        let original = fs::read(&path).unwrap();
+        let archive = crate::storage::archive(&path);
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&original).unwrap();
+        let gzip = encoder.finish().unwrap();
+        fs::write(&archive, &gzip).unwrap();
+        let app = router(store);
+        let request = |accept: &str| {
+            app.clone().oneshot(
+                Request::get(format!("/api/jobs/{}/preview.svg", job.id))
+                    .header(header::ACCEPT_ENCODING, accept)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        // During archival a plain file always wins.
+        let plain = request("gzip").await.unwrap();
+        assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
+        fs::remove_file(&path).unwrap();
+        for (accept, encoded) in [
+            ("br, GZip, deflate", true),
+            ("identity", false),
+            ("gzip;q=0, *", false),
+        ] {
+            let response = request(accept).await.unwrap();
+            assert_eq!(response.status(), 200);
+            let h = response.headers();
+            assert_eq!(h[header::VARY], "Accept-Encoding");
+            assert_eq!(h[header::CACHE_CONTROL], "no-store");
+            assert_eq!(h[header::CONTENT_TYPE], "image/svg+xml");
+            assert_eq!(
+                h.get(header::CONTENT_ENCODING).map(|v| v.to_str().unwrap()),
+                encoded.then_some("gzip")
+            );
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(&body[..], if encoded { &gzip } else { &original });
+        }
+        // Expired previews can still be regenerated from the retained job.
+        fs::remove_file(archive).unwrap();
+        let rebuilt = request("gzip").await.unwrap();
+        assert!(!rebuilt.headers().contains_key(header::CONTENT_ENCODING));
+        assert_eq!(
+            to_bytes(rebuilt.into_body(), usize::MAX).await.unwrap(),
+            original
+        );
     }
 
     #[tokio::test]

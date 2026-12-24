@@ -847,11 +847,12 @@ The original SVG, PDF and plot commands remain unchanged.
 After 160 ms without movement, a zoomed view can request a sharper crop
 with a 1920-pixel long edge. The crop uses fractions of the review viewBox
 including the paper margins and a little extra room to pan. The loss overlay
-stays aligned with the full review. Crops are transient. One renderer at a
-time streams the generated geometry and can retain one recently parsed page
-within a 48 MiB estimate. The browser keeps the previous dense image and its
-last detail in memory for a quick return. User document responses keep
-`Cache-Control: no-store`.
+stays aligned with the full review. Crops are transient. A single renderer
+streams the geometry and keeps the most recently parsed page if it fits a
+48 MiB budget. It estimates memory for path commands and coordinate buffers
+separately so it can reuse long screen strokes across crops. The browser keeps
+the previous dense image and its last detail in memory for a quick return.
+User document responses keep `Cache-Control: no-store`.
 
 Run `PLOTLINE_BROWSER=firefox PLOTLINE_PREVIEW_STROKES=1000000 node controller/scripts/pdf-dense-preview-smoke.mjs`
 after the PDF setup above to exercise the larger synthetic case. The default
@@ -871,8 +872,10 @@ to 4096 pixels per side and at most 2× device pixel ratio. Old bitmaps are
 consumed/closed, and changing jobs terminates the old worker. A single previous
 frame can be reused when the job, view, viewport dimensions, appearance and
 physical pen settings still match. A change loads the geometry again. Fetching
-links to the source document runs independently of drawing. Library thumbnails
-are small PNGs produced by one additional background worker at a time while the
+links to the source document runs independently of drawing. For archived
+previews the server can send the stored gzip directly to browsers that accept
+it. The worker receives the same SVG after browser decompression. One
+additional background worker generates small PNG thumbnails while the
 Open dialog is visible.
 
 This requires a browser supporting module workers, OffscreenCanvas 2D and

@@ -156,7 +156,9 @@ try {
   const zoomMs=await zoom();
   assert.equal(cropRequests().length,0,'No requests during continuous wheel events');
   const wait=Date.now();
-  await field('preview-detail').waitFor();
+  // Sample on animation frames. Locator retry backoff can add hundreds of
+  // milliseconds to the reported refinement time on large drawings.
+  await page.waitForFunction(()=>document.getElementById('preview-detail')?.naturalWidth>0);
   const detailMs=Date.now()-wait;
   assert.equal(cropRequests().length,1);
   const checkDetail=async()=>{
@@ -248,6 +250,16 @@ try {
   await ready(url.replace('/0/','/1/')+'pen.svg');
   await field('previous-page').click();
   await ready(url+'pen.png');
+  // Switching between two dense images should reuse both, in either order.
+  await field('view').selectOption('logical');
+  await ready(url+'logical.png');
+  const pngRequests=()=>requests.filter(r=>r.endsWith('.png')).length;
+  const loaded=pngRequests();
+  for(const mode of ['pen','logical','pen']){
+    await field('view').selectOption(mode);
+    await ready(url+mode+'.png');
+  }
+  assert.equal(pngRequests(),loaded,'No new download when alternating dense views');
   assert(!requests.some(path=>/\/(pen|logical)\.svg$/.test(path)), 'No dense SVG requested by the viewport');
   assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);

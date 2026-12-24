@@ -65,6 +65,20 @@ fn reviews_preserve_origin_holes_caps_and_separate_ink_layers() {
 }
 
 #[test]
+fn screen_with_three_million_points_fits_the_crop_cache() {
+    // A representative long wave, including spare capacity in the path's
+    // point and verb buffers. Check the budget without allocating 2,000 copies.
+    let mut path = PathBuilder::new();
+    path.move_to(0., 0.);
+    for i in 1..1536 {
+        path.line_to(i as f32, (i % 2) as f32);
+    }
+    let wave = Operation::Shape(Style::default(), path.finish().unwrap());
+    assert!(2000 * wave.size() <= SCENE_BUDGET);
+    assert!(4000 * wave.size() > SCENE_BUDGET);
+}
+
+#[test]
 fn density_is_independent_of_archival_and_high_compression() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pen.svg");
