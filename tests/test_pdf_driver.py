@@ -401,6 +401,10 @@ class PdfDriverTests(unittest.TestCase):
         self.assertIn('intent_error',result);self.assertEqual(len(result['pages']),2)
         with pymupdf.open(self.pdf) as pdf:
             self.assertEqual(result['layers'],sorted({g['name'] for g in pdf.get_ocgs().values()}))
-        self.assertTrue((directory/'page-0-v2.png').exists())
+        for i in range(2):
+            full=pymupdf.Pixmap(str(directory/f'page-{i}-v2.png'))
+            thumb=pymupdf.Pixmap(str(directory/f'page-{i}-thumb-v2.png'))
+            self.assertEqual(max(full.width,full.height),1600)
+            self.assertEqual(max(thumb.width,thumb.height),400)
 
 if __name__=='__main__':unittest.main()

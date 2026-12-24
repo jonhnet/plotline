@@ -275,7 +275,7 @@ class Collector:
 
     def document(self, directory):
         if load(directory / 'record.json').get('status') == 'ready':
-            self.preview(directory, [p for p in directory.iterdir() if re.fullmatch(r'page-[0-9]+(?:-v[0-9]+)?\.png', p.name)])
+            self.preview(directory, [p for p in directory.iterdir() if re.fullmatch(r'page-[0-9]+(?:(?:-thumb)?-v[0-9]+)?\.png', p.name)])
 
 
 def main():

@@ -14,8 +14,8 @@
                   <fieldset>
                     <legend>Page & paper</legend>
 
-                    <label>Received PDF page<select id="page"></select></label
-                    ><div class="sheet-choice"><label>Target sheet<select id="media"></select></label><button id="turn-sheet" type="button" title="Turn the sheet and its margins 90°, keeping artwork placement unchanged">Turn sheet ↻</button></div>
+                    <div class="sheet-choice"><label>Received PDF page<select id="page"></select></label><button id="page-thumbnails" type="button" aria-haspopup="dialog" aria-controls="page-picker" hidden>Thumbnails…</button></div>
+                    <div class="sheet-choice"><label>Target sheet<select id="media"></select></label><button id="turn-sheet" type="button" title="Turn the sheet and its margins 90°, keeping artwork placement unchanged">Turn sheet ↻</button></div>
                     <label>Paper loading · width across platen<select id="sheet-loading"></select></label>
                     <p id="sheet-loading-issue" role="status" hidden></p>
                     <div class="pair">
@@ -187,6 +187,14 @@
    <div class="canvas" id="review" tabindex="0" aria-label="PDF preview. Drag to pan; scroll or pinch to zoom." hidden>
     <a id="preview-link" href="#" target="_blank" rel="noopener"><img id="preview" alt="PDF page preview"><div id="loss-overlay" aria-hidden="true" hidden></div></a>
    </div>
+   <nav id="page-nav" aria-label="PDF pages" hidden>
+    <button type="button" id="previous-page" aria-label="Previous page" title="Previous page">‹</button>
+    <button type="button" id="browse-pages" aria-haspopup="dialog" aria-controls="page-picker" title="Choose a page from thumbnails">
+     <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 1h5v5H1zM10 1h5v5h-5zM1 10h5v5H1zM10 10h5v5h-5z"/></svg>
+     <span id="page-position"></span>
+    </button>
+    <button type="button" id="next-page" aria-label="Next page" title="Next page">›</button>
+   </nav>
    <div id="preview-tools"><select id="view" aria-label="Preview view"><option value="pen">Pen footprints</option><option value="logical">Logical paint</option><option value="source">Original PDF</option></select><label class="loss-control"><input id="show-loss" type="checkbox" disabled>Lost details</label></div>
    <div id="notice" role="status" aria-live="polite"></div>
   </div>
@@ -218,6 +226,11 @@
 
 </div></section>
 </main>
+<dialog id="page-picker" aria-labelledby="page-heading" aria-describedby="page-document">
+ <div class="dialog-heading"><h2 id="page-heading">Choose a page</h2><button type="button" id="close-pages" aria-label="Close page thumbnails">×</button></div>
+ <p id="page-document" class="quiet"></p>
+ <div id="page-grid" class="library-grid"></div>
+</dialog>
 <dialog id="library"><div class="dialog-heading"><h2>Open document</h2><button id="close-library" aria-label="Close document library">×</button></div><label class="library-search">Find a document<input id="document-search" type="search" placeholder="Search documents and saved recipes" autocomplete="off"></label><div id="documents" class="library-grid"></div><div class="library-actions"><button id="add-pdf">Add document…</button></div></dialog>
 <dialog id="upload-dialog"><form id="upload"><div class="dialog-heading"><h2 id="upload-heading">Add document</h2><button id="cancel-upload" type="button" aria-label="Close document upload">×</button></div><p id="replacement-hint" hidden></p><label>PDF, SVG, JPEG or PNG<input id="pdf-file" type="file" accept="application/pdf,image/svg+xml,image/jpeg,image/png,.pdf,.svg,.jpg,.jpeg,.png" required></label><p class="small quiet">SVG: embed linked images. Text uses server fonts; convert laptop-only fonts to paths in Inkscape, or export PDF with embedded fonts.</p><label id="intent-upload">Print intent · optional, for PDF<input id="intent-file" type="file" accept="application/json,.json"></label><button class="primary" id="upload-submit">Add for review</button></form></dialog>
 <dialog id="save-dialog"><form id="save-form"><div class="dialog-heading"><h2 id="save-heading">Save document</h2></div><label class="field">Name<input id="save-name" maxlength="160" required autocomplete="off"></label><p>Save the pen recipe associated with this PDF.</p><div class="dialog-actions"><button type="button" id="cancel-save">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>

@@ -64,11 +64,12 @@ class RetentionTest(unittest.TestCase):
 
     def test_versioned_page_previews_expire_but_image_originals_survive(self):
         original, _, _ = self.conversion()
-        for name in ('page-0.png','page-0-v2.png'):(original/name).write_bytes(b'preview')
+        previews = ('page-0.png', 'page-0-v2.png', 'page-0-thumb-v2.png')
+        for name in previews:(original/name).write_bytes(b'preview')
         for name in ('original.jpg','original.png'):(original/name).write_bytes(b'original image')
         self.policy['preview_max_bytes']=0
         self.assertFalse(self.sweep()['errors'])
-        for name in ('page-0.png','page-0-v2.png'):self.assertFalse((original/name).exists())
+        for name in previews:self.assertFalse((original/name).exists())
         for name in ('original.jpg','original.png'):self.assertEqual((original/name).read_bytes(),b'original image')
 
     def test_active_failed_original_and_symlink_protection(self):

@@ -84,6 +84,14 @@ restores its last saved choices and can itself be undone. Closing a changed tab
 offers Save, Discard or Cancel. Open tabs and unsaved recipes survive reloads in
 browser storage; explicit Save makes a recipe durable on the server.
 
+For a multi-page PDF, click **Page 1 of N** over the preview or **Thumbnails…**
+under **Page & paper**. The grid shows each source page and its size, with the
+current page highlighted. Click a thumbnail or use arrow keys and Enter.
+Escape cancels. Use the arrows over the preview for adjacent pages or the
+**Received PDF page** list to jump by number. Each page keeps its own sheet,
+scale, rotation and offsets. Browsing leaves the recipe unchanged.
+**Preview pen strokes** converts only the selected page.
+
 **Replace source…** above Page & paper opens a revised PDF, SVG or image in a new
 tab with the current working settings, including unsaved edits. It copies paper
 placement, output pens and conversion policies after inspection, binds the intent
@@ -285,6 +293,7 @@ cargo build --release --locked --manifest-path controller/Cargo.toml
 .venv/bin/python -m unittest discover -s tests -p test_svg_input.py
 node controller/scripts/pdf-smoke.mjs
 node controller/scripts/pdf-workspace-smoke.mjs
+node controller/scripts/pdf-pages-smoke.mjs
 node controller/scripts/pdf-replacement-smoke.mjs
 node controller/scripts/pdf-image-smoke.mjs
 node controller/scripts/pdf-svg-smoke.mjs
@@ -300,7 +309,10 @@ PDF); `source.pdf` downloads the PDF used by the converter. SVG/image sidecars a
 rejected because their PDF hash cannot name the original upload bytes. See
 [image intake and preview policy](../docs/pdf-raster.md) for resolution, orientation,
 transparency, sizing and defaults. Originals and wrapper PDFs are durable;
-versioned `page-N-v2.png` previews remain rebuildable retention-cache files.
+the versioned `page-N-v2.png` previews and `page-N-thumb-v2.png` thumbnails are
+rebuildable. `GET /api/v1/documents/{id}/pages/{page}?thumbnail=true` serves
+the small image for the zero-based page index. The chooser requests thumbnails
+as you scroll and can regenerate them for older uploads.
 
 SVG import uses the installed Inkscape CLI (tested 1.2.2) to export the document
 pages, retaining their physical dimensions and artwork placement. Ordinary text

@@ -241,7 +241,7 @@ for _name in native.CALLBACKS:
 
 
 def inspect(pdf, directory):
-    from pdf_preview import render_page, filename
+    from pdf_preview import save_previews
     with pymupdf.open(pdf) as doc:
         if not doc.is_pdf or doc.needs_pass:
             raise ValueError('Expected an unencrypted PDF')
@@ -250,7 +250,7 @@ def inspect(pdf, directory):
         pages = []
         for index, page in enumerate(doc):
             rect = page.rect
-            render_page(page).save(directory/filename(index))
+            save_previews(page, directory)
             pages.append(dict(page_index=index,source_size_mm=[rect.width/PT,rect.height/PT],
                               media_box_pt=list(page.mediabox),crop_box_pt=list(page.cropbox),rotation_deg=page.rotation,
                               image_paints=sum(kind == 'fill-image' for kind,*_ in page.get_bboxlog()),

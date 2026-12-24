@@ -1625,9 +1625,15 @@ async fn original(State(app): State<App>, Path(id): Path<String>) -> Result<Resp
     .await
 }
 
+#[derive(serde::Deserialize)]
+struct PreviewOptions {
+    #[serde(default)]
+    thumbnail: bool,
+}
 async fn source_preview(
     State(app): State<App>,
     Path((id, page)): Path<(String, u32)>,
+    Query(options): Query<PreviewOptions>,
 ) -> Result<Response, Error> {
     blocking(app, move |app| {
         let directory = id_path(&app.store.root, "documents", &id)?;
@@ -1641,16 +1647,21 @@ async fn source_preview(
         crate::storage::touch(&directory);
         // Versioned derived previews replace the old 108-dpi thumbnails lazily.
         // Keep this version in sync with tools/pdf_preview.py.
-        let file = directory.join(format!("page-{page}-v2.png"));
+        let size = if options.thumbnail { "-thumb" } else { "" };
+        let file = directory.join(format!("page-{page}{size}-v2.png"));
         let bytes = if file.is_file() {
             fs::read(file)?
         } else {
             // Re-render just this thumbnail, without rewriting inspection/history.
-            let output = std::process::Command::new(app.project.join(".venv/bin/python"))
+            let mut command = Command::new(app.project.join(".venv/bin/python"));
+            command
                 .arg(app.project.join("controller/scripts/render-page.py"))
                 .arg(directory.join("source.pdf"))
-                .arg(page.to_string())
-                .output()?;
+                .arg(page.to_string());
+            if options.thumbnail {
+                command.arg("--thumbnail");
+            }
+            let output = command.output()?;
             ensure!(
                 output.status.success(),
                 "PDF thumbnail: {}",

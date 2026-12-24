@@ -613,7 +613,10 @@ function captureRecipe(event){
   if(stable(next)!==stable(activeEntry.recipe))lastEdit={key,entry:activeEntry,time:now};
   activeEntry.recipe=next;remember();
 }
-function syncAddress(){if(activeEntry)history.replaceState(null,'',`/pdf?document=${doc.id}${activeEntry.saved?'&recipe='+activeEntry.saved.id:''}${current?'&conversion='+current.id:''}`);else history.replaceState(null,'','/pdf');}
+function syncAddress(){
+  const page=doc?.inspection?.pages.length>1?'&page='+activeEntry.page:'';
+  history.replaceState(null,'',activeEntry?`/pdf?document=${doc.id}${activeEntry.saved?'&recipe='+activeEntry.saved.id:''}${current?'&conversion='+current.id:''}${page}`:'/pdf');
+}
 function stashEntry(){
   if(!activeEntry)return;
   captureRecipe();Object.assign(activeEntry,{current,updatingPlot,posting,stylePages,page:number('page'),view:$('view').value,navigation:navigation.state,scroll:document.querySelector('.controls').scrollTop});remember();
@@ -640,12 +643,16 @@ function applyRecipe(){
     const intent=activeEntry.recipe;
     $('page').value=String(activeEntry.page??intent.pages[0].page_index);
     if(!sourcePage())$('page').selectedIndex=0;
+    activeEntry.page=number('page');
+    renderPageNavigation();
     inks=clone(intent.palette.inks);initializeMapping(intent);fillFields(intent.policies);setPlacement(pageSelection(intent));renderInks();
   }finally{applying=false;}
   paperSummary();renderPreview();updateGeneration();documentState();
 }
 function activateEntry(entry){
   if(entry===activeEntry)return;
+  if($('page-picker').open)$('page-picker').close();
+  $('page-nav').hidden=$('page-thumbnails').hidden=true;
   placementStatus=null;
   stashEntry();clearTimeout(poll);selectionToken++;lastEdit=null;notice();
   activeEntry=entry;doc=entry?.source||null;current=entry?.current||null;posting=!!entry?.posting;updatingPlot=entry?.updatingPlot||null;
@@ -731,9 +738,7 @@ async function openNavigation(url){
     for(const ink of inks){const update=changes[ink.id];if(update && /^#[0-9a-f]{6}$/i.test(update.color_srgb)&&typeof update.width_mm==='number'&&update.width_mm>0&&update.width_mm<=5){Object.assign(ink,{color_srgb:update.color_srgb,width_mm:update.width_mm,label:typeof update.label==='string'?update.label:ink.label});delete ink.source;}}
     renderInks();dirty();notice('Pen substitutions applied to conversion settings. Preview pen strokes to rebuild the paths.');
   }
-  if (query.has("page") && [...$("page").options].some(o=>o.value===query.get("page"))) {
-    $("page").value=query.get("page");$("page").onchange();
-  }
+  if(query.has('page'))selectPage(Number(query.get('page')));
   documentState();remember();
 }
 async function closeDocument(entry){
@@ -758,7 +763,7 @@ async function saveRecipe(copy=false,entry=activeEntry){
     const saved=await api(`/api/v1/documents/${entry.source.id}/recipes`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,intent,...(!copy&&entry.saved?{id:entry.saved.id,expected_revision:entry.saved.revision}:{})})});
     entry.saved=saved;lastEdit=null;
     if(stable(entry.recipe)===signature){entry.recipe=clone(saved.intent);if(entry===activeEntry)applyRecipe();}
-    if(entry===activeEntry)history.replaceState(null,'',saved.review_url);
+    if(entry===activeEntry)syncAddress();
     remember();documentState();await library();return true;
   }catch(error){notice(error.message);return false;}finally{entry.saving=false;documentState();}
 }
@@ -866,7 +871,8 @@ function renderPreview() {
     : "";
   $("metrics").replaceChildren();
   $("revision-detail").hidden = !ready;
-  if (current?.status === "error" || current?.status === "unsupported")
+  if (pageSelection(current?.intent) && (current?.status === "error" || current?.status === "unsupported") &&
+      (!rasterDecisionFailure(current) || $('raster').value==='reject'))
     notice(conversionError(current));
   if (ready) {
     const m = page.metrics,
@@ -1058,10 +1064,67 @@ $('upload').onsubmit=async event=>{
   }catch(e){notice(e.message);}finally{button.disabled=false;}
 };
 
-$("page").onchange = event => {
-  if(!activeEntry)return;
-  const next=number('page');$('page').value=String(activeEntry.page);captureRecipe();activeEntry.page=next;applyRecipe();remember();event?.stopPropagation();
+function renderPageNavigation(){
+  const count=$('page').options.length,index=$('page').selectedIndex;
+  $('page-nav').hidden=$('page-thumbnails').hidden=count<2;
+  $('page-position').textContent=`Page ${index+1} of ${count}`;
+  $('browse-pages').dataset.compact=`${index+1}/${count}`;
+  $('browse-pages').setAttribute('aria-label',`Browse pages, page ${index+1} of ${count}`);
+  $('previous-page').disabled=index<=0;
+  $('next-page').disabled=index>=count-1;
+}
+function selectPage(index){
+  if(doc?.status!=='ready'||!doc.inspection.pages.some(p=>p.page_index===index)||index===activeEntry.page)return;
+  // Capture the outgoing page before reading any fields against the new one.
+  $('page').value=String(activeEntry.page);
+  captureRecipe();lastEdit=null;notice();
+  activeEntry.page=index;
+  navigation.reset();applyRecipe();syncAddress();remember();
+}
+// The native select fires input before change. Page navigation is not a recipe edit.
+$('page').oninput=event=>event.stopPropagation();
+$('page').onchange=event=>{event.stopPropagation();selectPage(number('page'));};
+$('previous-page').onclick=()=>selectPage(number('page')-1);
+$('next-page').onclick=()=>selectPage(number('page')+1);
+$('page-thumbnails').onclick=$('browse-pages').onclick=()=>{
+  const picker=$('page-picker'),grid=$('page-grid'),entry=activeEntry;
+  $('page-document').textContent=`${documentName(entry)} · ${doc.inspection.pages.length} pages`;
+  // A document can have 200 pages. Fetch only visible rows and their neighbors.
+  const observer=new IntersectionObserver(rows=>{
+    for(const row of rows)if(row.isIntersecting&&row.target.isConnected){
+      const image=row.target;
+      observer.unobserve(image);
+      image.src=image.dataset.src;
+    }
+  },{root:grid,rootMargin:'180px 0px'});
+  const cards=doc.inspection.pages.map(({page_index:index,source_size_mm:size})=>{
+    const card=node('button',null,'document-card'),thumb=node('span',null,'thumbnail'),image=node('img');
+    card.type='button';card.dataset.page=index;
+    if(index===entry.page)card.setAttribute('aria-current','page');
+    image.alt='';image.decoding='async';
+    image.dataset.src=`/api/v1/documents/${doc.id}/pages/${index}?thumbnail=true`;
+    image.onerror=()=>{thumb.textContent='Preview unavailable';};
+    thumb.append(image);
+    const info=node('span',null,'card-info');
+    info.append(node('strong',`Page ${index+1}`),node('small',sizeText(size)));
+    card.append(thumb,info);
+    card.onclick=()=>{picker.close();if(entry===activeEntry)selectPage(index);};
+    return card;
+  });
+  grid.replaceChildren(...cards);
+  grid.onkeydown=event=>{
+    const columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    const index=cards.indexOf(event.target);
+    const next={ArrowLeft:index-1,ArrowRight:index+1,ArrowUp:index-columns,ArrowDown:index+columns,Home:0,End:cards.length-1}[event.key];
+    if(next!==undefined){event.preventDefault();cards[next]?.focus();}
+  };
+  picker.onclose=()=>{observer.disconnect();grid.onkeydown=null;grid.replaceChildren();};
+  picker.showModal();
+  const selected=grid.querySelector('[aria-current]');
+  selected.focus({preventScroll:true});selected.scrollIntoView({block:'center'});
+  for(const image of grid.querySelectorAll('img'))observer.observe(image);
 };
+$('close-pages').onclick=()=>$('page-picker').close();
 $('view').onchange=()=>{if(activeEntry)activeEntry.view=$('view').value;renderPreview();remember();};
 const previewCanvas=document.querySelector('.canvas');
 const navigation=previewNavigation(previewCanvas,{

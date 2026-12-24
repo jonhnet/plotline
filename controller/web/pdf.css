@@ -5,6 +5,30 @@ a{color:#1d6d70}.quiet,.small{color:var(--muted)}.small{font-size:12px}
 .controls fieldset,.controls details{border:1px solid var(--line);border-radius:6px;padding:12px;background:#fbfcf7;margin:0 0 16px;min-width:0}
 .controls legend,.controls summary{font-weight:600}.controls details label:first-of-type{margin-top:10px}
 .controls .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.controls .pair label{min-width:0}
+.studio #page-nav{position:absolute;top:12px;left:14px;display:flex;align-items:center;padding:3px;border:1px solid #cdd3c8;border-radius:7px;background:#fcfcf6f5;box-shadow:0 2px 9px #20342115}
+.studio #page-nav button{font-size:21px;line-height:1;background:transparent;border:0;min-width:30px;height:31px;padding:0 6px}
+.studio #page-nav button:enabled:hover{background:#e9eee4}
+.studio #page-nav #browse-pages{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.studio #page-picker{width:min(1000px,calc(100vw - 32px));max-height:85dvh}
+.studio #page-picker[open]{display:flex;flex-direction:column}
+#page-document{overflow-wrap:anywhere;margin:4px 0 16px}
+.studio #page-grid{overflow:auto;overscroll-behavior:contain;padding:4px;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));grid-auto-rows:max-content}
+.studio #page-grid .document-card{padding:0;text-align:left;border:1px solid var(--line)}
+.studio #page-grid .document-card:is(:hover,:focus-visible){border-color:var(--green);background:#eff4ef}
+.studio #page-grid [aria-current]{outline:2px solid var(--green);outline-offset:0}
+.studio #page-grid .thumbnail{width:100%;height:auto;aspect-ratio:4/3;flex:none;min-height:0}
+.studio #page-grid .card-info{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;width:100%;padding:9px 12px}
+.studio #page-grid .card-info small{margin:0}
+.studio #page-grid [aria-current] .card-info{background:var(--green);color:white}
+.studio #page-grid [aria-current] small{color:inherit}
+@media(max-width:640px){
+ .studio #page-picker{padding:14px}.studio #page-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .studio #page-grid .card-info{padding:6px 8px}
+ .studio #page-nav{left:8px}.studio #page-nav #browse-pages{font-size:11px;gap:5px}
+}
+@media(max-width:400px){
+ .studio #page-position{display:none}.studio #browse-pages::after{content:attr(data-compact)}
+}
 .sheet-choice{position:relative}.studio .sheet-choice button{position:absolute;right:0;top:-1px;font-size:11px;line-height:16px;padding:0 3px;border:0;background:transparent;text-decoration:underline}#sheet-loading-issue{color:#9a4a1c}
 .studio #review-paper{flex:none;font-size:11px;padding:2px 6px}#work-detail.paper-issue{color:#9a4a1c}
 #placement-status{overflow-wrap:anywhere;color:#24645b}#placement-status.warning{color:#9a4a1c}
