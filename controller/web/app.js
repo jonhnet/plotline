@@ -29,9 +29,9 @@ let jobs = [],
   base = null,
   generation = 0;
 let worker = null,
-  ready = false,
   busy = false,
   rendered = null,
+  previousFrame = null,
   renderTimer = null,
   frameRequest = null,
   lastInput = 0,
@@ -403,10 +403,30 @@ function spec() {
 }
 function requestRender() {
   clearTimeout(renderTimer);
-  if (!worker || !ready || !view || busy || !viewReady()) return;
+  if (!selected || !setup || busy || !viewReady()) return;
+  const next = spec();
+  if (rendered && JSON.stringify(next) === JSON.stringify(rendered.spec)) {
+    $("render-status").textContent = "Ready";
+    return;
+  }
   busy = true;
-  $("render-status").textContent = "Refining preview…";
-  worker.postMessage({ type: "render", spec: spec() });
+  if (rendered) $("render-status").textContent = "Refining preview…";
+  // A restored frame doesn't need the SVG or its Path2D objects until the
+  // view actually changes. The worker reports ready after loading geometry.
+  if (!worker) {
+    try {
+      worker = previewWorker(generation, $("preview-canvas"));
+      worker.postMessage({type:"load",job:selected,url:`/api/jobs/${selected.id}/preview.svg`});
+    } catch (e) { previewFailed(e.message); }
+  } else worker.postMessage({ type: "render", spec: next });
+}
+function previewFailed(message) {
+  busy = false;
+  worker?.terminate();
+  worker = null;
+  $("preview-loading").hidden = true;
+  $("render-status").textContent = "Preview unavailable";
+  notice(message);
 }
 $('preview-ink-colors').onchange=()=>{if(workspace.active)workspace.active.view.appearanceChosen=true;workspace.capture();revision++;requestRender();};
 function viewReady() {
@@ -612,12 +632,40 @@ function changeSetup(refit = true) {
   else updateView();
   saveSetup();
 }
-async function loadEntry(entry) {
+async function loadSourceLinks(job,request) {
+  const id=job.pdf.conversion_id;
+  try{
+    if(!authoringByConversion.has(id)){
+      const response=await api(`/api/v1/conversions/${id}`);
+      authoringByConversion.set(id,(await response.json()).intent?.authoring);
+    }
+    if(request===generation)studioNav.setSources(sourceLinks({pdf:job.pdf,authoring:authoringByConversion.get(id)}));
+  } catch {
+    // Archived source metadata does not prevent using the retained HPGL.
+    if (request !== generation) return;
+    const note = document.createElement("li");
+    note.textContent = "The source conversion is unavailable.";
+    $("notes").append(note);
+  }
+}
+function loadEntry(entry) {
   const job=entry.job;
   const request = ++generation;
+  let canvas = $("preview-canvas");
+  // Keep one last frame, never an entire inactive worker's geometry. Keep it
+  // detached so a new job can't show the previous drawing while opening.
+  const saved = previousFrame?.job === job.id ? previousFrame : null;
+  if (saved) previousFrame = null;
+  if (rendered) {
+    previousFrame = {job:selected.id, canvas, rendered};
+    const blank = document.createElement('canvas');
+    blank.id = canvas.id;
+    blank.setAttribute('aria-label',canvas.getAttribute('aria-label'));
+    canvas.replaceWith(blank);
+    canvas = blank;
+  }
   worker?.terminate();
   worker = null;
-  ready = false;
   busy = false;
   rendered = null;
   clearTimeout(renderTimer);
@@ -626,17 +674,7 @@ async function loadEntry(entry) {
   plotting.update('Opening preview…');
   renderVersion();
   studioNav.setSources(sourceLinks({pdf:job.pdf}));
-  if(job.pdf){
-    const id=job.pdf.conversion_id;
-    try{if(!authoringByConversion.has(id))authoringByConversion.set(id,(await api(`/api/v1/conversions/${id}`).then(r=>r.json())).intent?.authoring);
-      if(request!==generation)return;studioNav.setSources(sourceLinks({pdf:job.pdf,authoring:authoringByConversion.get(id)}));
-    }catch{if(request===generation)notice('The source conversion is unavailable.');}
-  }
-  setup = null;
-  view = null;
-  base = null;
   revision++;
-  const canvas = $("preview-canvas");
   canvas.width = 1;
   canvas.height = 1;
   canvas.style.transform = "none";
@@ -671,6 +709,8 @@ async function loadEntry(entry) {
     li.textContent = text;
     $("notes").append(li);
   }
+  // Opening a page does not depend on fetching its authoring links.
+  if (job.pdf) loadSourceLinks(job, request);
   $("file-info").replaceChildren();
   for (const [label, value] of [
     ["Source SHA-256", job.sha256],
@@ -685,7 +725,6 @@ async function loadEntry(entry) {
     $("file-info").append(dt, dd);
   }
   try {
-    if (request !== generation) return;
     setup = structuredClone(entry.recipe);
     setup.facing=entry.view?.facing||'artwork';
     setup.carousel_revision = carousel.value.revision;
@@ -693,90 +732,96 @@ async function loadEntry(entry) {
     renderPens();
     fit();
     if(entry.view?.navigation)navigation.set(entry.view.navigation);
-    if (!window.Worker || !window.OffscreenCanvas)
-      throw new Error(
-        "This preview needs a browser with OffscreenCanvas support.",
-      );
-    worker = new Worker("/render-worker.js", { type: "module" });
-    worker.onmessage = ({ data }) => {
-      if (request !== generation) {
-        data.bitmap?.close();
-        return;
-      }
-      if (data.type === "ready") {
-        ready = true;
-        requestRender();
-      } else if (data.type === "frame") {
-        busy = false;
-        if (!viewReady()) {data.bitmap.close();return;}
-        if (data.spec.revision === revision) {
-          canvas.width = data.bitmap.width;
-          canvas.height = data.bitmap.height;
-          canvas.style.width = `${data.spec.width}px`;
-          canvas.style.height = `${data.spec.height}px`;
-          canvas
-            .getContext("bitmaprenderer")
-            .transferFromImageBitmap(data.bitmap);
-          rendered = { m: data.m, spec: data.spec };
-          const now = new DOMMatrix(
-            matrix(
-              view,
-              $("viewport").clientWidth,
-              setup.rotation,
-              setup.facing,
-            ),
-          );
-          canvas.style.transform = now
-            .multiply(new DOMMatrix(data.m).inverse())
-            .toString();
-          $("preview-loading").hidden = true;
-          $("render-status").textContent = "Ready";
-          canvas.dataset.ready = "true";
-          canvas.dataset.revision = revision;
-          canvas.dataset.renderMs = data.ms.toFixed(1);
-          canvas.dataset.pens = data.spec.pens.join(",");
-          canvas.dataset.colors = JSON.stringify(data.spec.colors);
-          canvas.dataset.travel = String(data.spec.travel);
-          canvas.dataset.rotation = String(data.spec.rotation);
-          canvas.dataset.facing = data.spec.facing;
-          canvas.dataset.widths = JSON.stringify(data.spec.widths);
-          window.dispatchEvent(new Event("plotline-rendered"));
-        } else data.bitmap.close();
-        const latest = spec();
-        if (JSON.stringify(latest) !== JSON.stringify(data.spec)) {
-          clearTimeout(renderTimer);
-          renderTimer = setTimeout(
-            requestRender,
-            Math.max(0, 140 - (performance.now() - lastInput)),
-          );
-        }
-      } else if (data.type === "error") {
-        busy = false;
+    if (saved && viewReady()) {
+      const wanted = spec();
+      // Revision numbers are local to an activation. Compare the actual
+      // rendering inputs, including viewport, travel, pen widths and colors.
+      if (JSON.stringify({...saved.rendered.spec,revision}) === JSON.stringify(wanted)) {
+        canvas.replaceWith(saved.canvas);
+        canvas = saved.canvas;
+        canvas.style.transform = "none";
+        canvas.dataset.revision = revision;
+        rendered = {m:saved.rendered.m, spec:wanted};
         $("preview-loading").hidden = true;
-        notice(data.message);
-        $("render-status").textContent = "Preview unavailable";
+        $("render-status").textContent = "Ready";
+        window.dispatchEvent(new Event("plotline-rendered"));
       }
-    };
-    worker.onerror = (e) => {
-      if (request !== generation) return;
-      busy = false;
-      $("preview-loading").hidden = true;
-      notice(e.message || "Preview worker failed");
-    };
-    worker.postMessage({
-      type: "load",
-      job,
-      url: `/api/jobs/${job.id}/preview.svg`,
-    });
-  } catch (e) {
-    if (request === generation) {
-      $("preview-loading").hidden = true;
-      notice(e.message);
     }
+    requestRender();
+  } catch (e) {
+    previewFailed(e.message);
   }
 }
+function previewWorker(request, canvas) {
+  if (!window.Worker || !window.OffscreenCanvas)
+    throw new Error(
+      "This preview needs a browser with OffscreenCanvas support.",
+    );
+  const renderer = new Worker("/render-worker.js", { type: "module" });
+  renderer.onmessage = ({ data }) => {
+    if (request !== generation || renderer !== worker) {
+      data.bitmap?.close();
+      return;
+    }
+    if (data.type === "ready") {
+      busy = false;
+      requestRender();
+    } else if (data.type === "frame") {
+      busy = false;
+      if (!viewReady()) {data.bitmap.close();return;}
+      if (data.spec.revision === revision) {
+        canvas.width = data.bitmap.width;
+        canvas.height = data.bitmap.height;
+        canvas.style.width = `${data.spec.width}px`;
+        canvas.style.height = `${data.spec.height}px`;
+        canvas
+          .getContext("bitmaprenderer")
+          .transferFromImageBitmap(data.bitmap);
+        rendered = { m: data.m, spec: data.spec };
+        const now = new DOMMatrix(
+          matrix(
+            view,
+            $("viewport").clientWidth,
+            setup.rotation,
+            setup.facing,
+          ),
+        );
+        canvas.style.transform = now
+          .multiply(new DOMMatrix(data.m).inverse())
+          .toString();
+        $("preview-loading").hidden = true;
+        $("render-status").textContent = "Ready";
+        canvas.dataset.ready = "true";
+        canvas.dataset.revision = revision;
+        canvas.dataset.renderMs = data.ms.toFixed(1);
+        canvas.dataset.pens = data.spec.pens.join(",");
+        canvas.dataset.colors = JSON.stringify(data.spec.colors);
+        canvas.dataset.travel = String(data.spec.travel);
+        canvas.dataset.rotation = String(data.spec.rotation);
+        canvas.dataset.facing = data.spec.facing;
+        canvas.dataset.widths = JSON.stringify(data.spec.widths);
+        window.dispatchEvent(new Event("plotline-rendered"));
+      } else data.bitmap.close();
+      const latest = spec();
+      if (JSON.stringify(latest) !== JSON.stringify(data.spec)) {
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(
+          requestRender,
+          Math.max(0, 140 - (performance.now() - lastInput)),
+        );
+      }
+    } else if (data.type === "error") {
+      previewFailed(data.message);
+    }
+  };
+  renderer.onerror = (e) => {
+    if (request !== generation || renderer !== worker) return;
+    previewFailed(e.message || "Preview worker failed");
+  };
+  return renderer;
+}
 function clearDocument(){
-  generation++;worker?.terminate();worker=null;selected=null;setup=null;view=null;base=null;ready=false;busy=false;rendered=null;
+  generation++;worker?.terminate();worker=null;selected=null;setup=null;view=null;base=null;busy=false;rendered=previousFrame=null;
   clearTimeout(renderTimer);$('preview-canvas').width=1;$('paper-scene').replaceChildren();$('paper-dimensions').replaceChildren();renderPens();
   $('empty').hidden=false;$('viewport').hidden=true;$('preview-loading').hidden=true;$('export-plan').disabled=true;$('paper-comparison').hidden=true;
   $('download').removeAttribute('href');$('pdf-edit').hidden=true;$('calibration-open').hidden=true;renderVersion();

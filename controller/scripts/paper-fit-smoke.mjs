@@ -43,6 +43,8 @@ try{
   const before=await fetch(base+'/api/jobs/'+job.id+'/prepared.hpgl',{method:'POST',headers,body:JSON.stringify(setup)});assert(before.ok);assert.match(await before.text(),/PU4400,-1600;/);
   // The source conversion may have been archived independently of its HPGL job.
   await page.goto(base+'/hpgl#'+job.id);await page.locator('#preview-canvas[data-ready=true]').waitFor();
+  await page.locator('#notes li').filter({hasText:'The source conversion is unavailable.'}).waitFor({state:'attached'});
+  assert(!/source conversion is unavailable/.test(await page.locator('#notice').innerText()),'Optional source links cannot block the Fit control');
   if(await page.locator('#show-pens').getAttribute('aria-expanded')==='true')await page.locator('#show-pens').click();
   assert.equal(await page.locator('#sheet-size-label').textContent(),'Document sheet');
   assert.equal(await page.locator('#sheet-size').textContent(),'9.45 × 5.51 in','Comparison dimensions use physical feed/carriage axes');

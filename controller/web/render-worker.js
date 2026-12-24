@@ -26,6 +26,9 @@ async function load(job, url, thumbnail = false) {
       id: group[1] === "travel" ? 0 : Number(group[2]),
       chunks: [],
     };
+    // Dither paths can wind across the whole sheet. Smaller runs let zoom
+    // skip most of those segments. Preserve the travel dash pattern.
+    const chunkSize = rasterMix && !thumbnail && layer.id !== 0 ? 128 : 2048;
     let path = new Path2D(),
       bounds = [Infinity, Infinity, -Infinity, -Infinity],
       count = 0,
@@ -59,7 +62,7 @@ async function load(job, url, thumbnail = false) {
       last = [x, y];
       count++;
       loaded++;
-      if (count >= 2048) {
+      if (count >= chunkSize) {
         flush();
         if (performance.now() - lastYield > 12) {
           await pause();
