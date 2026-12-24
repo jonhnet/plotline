@@ -14,9 +14,12 @@ remains preserved under `archealogy/delivery-02-web-controller/`.
 
 ## Studio navigation
 
-The root **[Plotline](http://dev.iac.jonh.net:9191/)** page links to `/map`, `/patterns`, `/pdf`
-and `/hpgl`. Shared `studio-navigation.js` provides tab reuse, the studio
-switcher, source links, titles and favicons; `studio.css` owns the header themes.
+The root **[Plotline](http://dev.iac.jonh.net:9191/)** page links to `/map`,
+`/patterns`, `/mazes`, `/pdf` and `/hpgl`. Shared `studio-navigation.js` provides
+tab reuse, the studio switcher, source links, titles and favicons. If the
+browser leaves a destination in the background, click **Open here** in the
+notice to open the same destination in a new tab in this window. Future
+links to that Studio use the new tab. The older one remains usable.
 Map composition runs in a helper process: `/map/*` proxies to `PLOTLINE_MAP_UPSTREAM`
 (default `http://127.0.0.1:9193`), which must be a loopback HTTP origin. Origin
 and Host are preserved so Map's write-origin checks remain effective. A stopped

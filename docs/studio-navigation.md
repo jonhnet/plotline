@@ -9,6 +9,7 @@ this UI change does not rename storage or the CUPS printer.
 | `/` | Studio overview and workflow arrows | Plotline Studios, violet |
 | `/map` | Design geography, composition and inks | Map Studio, green |
 | `/patterns` | Design mathematical patterns and role inks | Pattern Studio, rose |
+| `/mazes` | Design mazes, masks and solutions | Maze Studio, teal |
 | `/pdf` | Interpret PDF artwork as pen strokes | PDF Studio, blue |
 | `/hpgl` | Match physical pens and run the plot | HPGL Studio, amber |
 
@@ -31,49 +32,53 @@ preview toolbar styling. No navigation action starts physical plotting.
 
 ## Browser tabs and source versions
 
-Ordinary studio-link clicks reuse a known studio tab, focus it where permitted,
-and select an internal document without reloading the app. A shared module uses
-BroadcastChannel for both discovery and acknowledged document handoffs, including
-independently opened tabs. Named-window lookup is not used to reacquire a discovered
-tab: an unrelated browsing-context group can make that lookup create a duplicate.
-Actual window references can assist with focus. Related tabs retain their opener
-and register with every remembered neighbor on startup, discovery and heartbeat;
-handoffs also establish a link in both directions. Firefox's named-target reuse
-can change an existing tab's opener, so the opener tree alone is not durable.
-A bounded same-origin reference walk recovers parents, children and siblings
-after reload. Only a verified reference
-permits a native named-target foreground request, never a BroadcastChannel name
-alone. postMessage remains a fallback for related windows. A short discovery probe covers clicks just after page load. A request arriving during startup waits for the workspace to restore.
-This preserves unsaved recipes and in-memory undo history. Ctrl/Cmd/middle clicks
-keep normal browser behavior. If popups are blocked, an **Open here** fallback is
-shown. Browsers control tab ordering and foreground focus; this is best effort.
-If the receiving tab stays in the background, the sender briefly explains that
-the browser kept the current tab in front. This separate navigation notice has a
-close button and expires after five seconds; it never overwrites a document warning.
-It is shown only if the sender still has focus after a short delay. A denied focus
-request does not open another copy. Playwright tab-reuse checks verify document
-handoffs and window counts; its Firefox build overrides focus/visibility and
-cannot prove foreground selection. A separate stock-Firefox BiDi test uses real
-pointer clicks and checks both destination-visible and source-hidden states for
-all 12 directions, before and after reloading all four related tabs. Neither test
-guarantees foreground selection for independently opened tabs. Firefox can restrict programmatic focus even after the handoff
-succeeds; the app cannot guarantee focus without changing that browser policy. Old studio tabs running the earlier handoff protocol
-ask for a reload instead of creating duplicates. Reuse requires the same origin:
-use the shared `/map`, `/pdf`, `/hpgl` addresses, rather than mixing ports or hostnames.
-The landing page uses the same navigation path as the studio switcher: reuse an
-existing studio tab or open a new one, always keeping the landing page open.
-Completing a slow preparation does not steal focus;
-the operator clicks **Open plot** when ready.
+Ordinary Studio links reuse an open browser tab and select the requested
+document inside it. This preserves unsaved recipes and undo history.
 
-The studio/Plotline logo and **Plotline home** switcher entry use the same handoff
-policy for the landing page. The landing page advertises itself as a navigation
-destination: reuse it when open, otherwise open a separate tab. Returning home
-never replaces a studio or its unsaved workspace.
+**Can't find the other tab?** If the browser keeps the current tab in front,
+click **Open here** in the five-second notice. Plotline opens the same
+drawing, page or source version in a new tab in your current window. Future
+links to that Studio from other Plotline tabs go to the new copy. This also
+works with the Studio switcher and Plotline home.
 
-If an older tab has already lost every window reference, reloading it cannot
-reconstruct those references from BroadcastChannel names. Save its pending edits,
-close that tab, and reopen the studio through another Plotline tab. That creates
-a real connection which the current module retains across further switches.
+The older copy stays open with its own work. Focusing or reloading it leaves
+the new choice in place. If you close the new tab, Plotline can reuse a tab
+opened since that choice or open a fresh one. It leaves the older copy alone.
+Each Studio has its own preference on this browser and site. Your browser
+controls the final placement and focus of new tabs. If it blocks **Open
+here**, allow new tabs and retry. The previous choice stays in effect.
+
+### How tab reuse works
+
+The switcher, Studio logo, landing page cards and **Open plot** share this
+behavior. The logo and **Plotline home** switcher entry reuse the landing tab
+or open it separately, keeping the current editor open. Completing a slow
+preparation leaves focus where it is until you click **Open plot**.
+Ctrl/Cmd and middle clicks keep their normal browser behavior. If the initial
+launch of a missing Studio is blocked, a same-tab link remains available.
+
+Use the same origin for all Studios. BroadcastChannel discovers tabs and
+delivers requests with acknowledgements, even between independently opened
+tabs. A short discovery check handles clicks just after page load. The
+recipient queues requests until its workspace has loaded. Tabs with an
+older, incompatible protocol ask for a reload.
+
+Plotline uses native named-window focus only with a verified same-origin
+reference. Looking up a name learned only through BroadcastChannel could
+create a duplicate. Related windows register with each other on startup,
+discovery, handoff and heartbeat. Firefox can change a tab's opener on reuse,
+so a bounded search of the retained references recovers parents, children
+and siblings after reload. Related tabs can also communicate via postMessage.
+
+After an acknowledged handoff without focus, the sender waits briefly and
+checks that it still has focus and the request is current. Only then does it
+offer **Open here**. The clicked link opens the exact requested URL and
+establishes a new window reference. The browser keeps the preferred window
+name per destination in local storage. Window names survive reloads.
+Discovery and direct window references both respect the choice, even when
+older tabs send fresh heartbeats.
+
+### Source versions
 
 **Edit source** selects the editable source document, preserving an already-open
 working copy. Separate **View source map/PDF version** links open the exact recipe
@@ -165,12 +170,18 @@ a retained HPGL drawing through its PDF recipe to its exact Map snapshot. No
 physical plotting, saved recipe edits or new conversions were used for deployment
 verification.
 
-The tab-reuse regression was reproduced with independently opened browser tabs:
-the old implementation opened a fourth HPGL tab. The standalone check covers that
-case, landing navigation, workspace preservation, reload, startup queues, lost
-acknowledgements, focus denial and a closed-tab replacement. The cross-service
-check now starts HPGL independently and exercises the real PDF **Open plot** button
-and landing link against it. Earlier related-window tests did not cover this case.
+The standalone tab check covers independent launches, landing navigation,
+workspace preservation, reload, startup queues, lost acknowledgements,
+dismissal, blocked popups and closed-tab replacement. It checks **Open here**
+on a drawing and an exact source version, including keyboard activation,
+late replies, repeated announcements and a fallback without BroadcastChannel.
+
+Playwright verifies document handoffs and tab counts. Its Firefox build
+overrides focus and visibility. The stock Firefox BiDi test uses real pointer
+clicks and checks foreground selection in all 12 directions between four tabs
+before and after reload. It also simulates a focus refusal across two browser
+windows, checks the new tab belongs to the requesting window and verifies the
+next click selects it even after the older tab regains focus.
 
 Validated the independent-tab regression in Chromium and Firefox, and the real
 PDF/Map/HPGL workflow in Chromium. The optional standalone Firefox run tests

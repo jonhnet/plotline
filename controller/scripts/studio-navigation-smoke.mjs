@@ -80,6 +80,27 @@ try{
    await page.screenshot({path:state+'/'+name+'.png'});await page.setViewportSize({width:420,height:900});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' mobile fits');await checkPreviewControls(page);await page.screenshot({path:state+'/'+name+'-mobile.png'});
  }
+ // A successful handoff can leave an independent HPGL tab on a different
+ // desktop. Open the exact plot locally while keeping both workspaces.
+ await pdf.setViewportSize({width:1440,height:900});
+ await hpgl.evaluate(()=>{window.focus=()=>{};document.hasFocus=()=>false;});
+ const sourceBefore=await pdfState();
+ await pdf.getByRole('button',{name:'Open plot ↗',exact:true}).click();
+ const here=pdf.getByRole('link',{name:'Open here',exact:true});
+ await here.waitFor();assert.equal(await here.getAttribute('href'),base+job.url);
+ assert.equal(context.pages().length,3);
+ await pdf.screenshot({path:state+'/open-here.png'});
+ const oldWorkspace=await hpgl.evaluate(()=>sessionStorage.getItem('plotline-hpgl-workspace'));
+ const popup=pdf.waitForEvent('popup');await here.click();const local=await popup;
+ await local.waitForURL(base+job.url);await local.locator('#preview-canvas[data-ready=true]').waitFor();
+ assert.equal(await local.getByRole('tab').count(),1);
+ assert.deepEqual(await pdfState(),sourceBefore);
+ await hpgl.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await local.evaluate(()=>{window.focus=()=>window.reused=true;});
+ await switchTo(mapPage,'hpgl');await local.waitForFunction(()=>window.reused);
+ assert.equal(context.pages().length,4);
+ assert.equal(await hpgl.evaluate(()=>sessionStorage.getItem('plotline-hpgl-workspace')),oldWorkspace);
+ await local.close();
  const legacy=await context.newPage();await legacy.goto(base+'/#'+job.job_id);await legacy.waitForURL('**/hpgl#'+job.job_id);await legacy.close();
  // The old Map origin has separate browser storage. Transfer its drafts while
  // retaining both the shared-origin edits and the unchanged original workspace.

@@ -17,11 +17,14 @@ await writeFile(join(profile,'user.js'),[
  'user_pref("browser.startup.homepage_override.mstone", "ignore");',
  'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);',
 ].join('\n'));
-const moduleURL=new URL('../../shared/web/studio-navigation.js',import.meta.url);
+const sharedURL=new URL('../../shared/web/',import.meta.url);
 const server=createServer(async(req,res)=>{
- if(req.url==='/studio-navigation.js'){res.setHeader('Content-Type','text/javascript');res.end(await readFile(moduleURL));return;}
+ if(['/studio-navigation.js','/studio.js','/studio.css'].includes(req.url)){
+  res.setHeader('Content-Type',req.url.endsWith('.css')?'text/css':'text/javascript');
+  res.end(await readFile(new URL(req.url.slice(1),sharedURL)));return;
+ }
  res.setHeader('Content-Type','text/html');
- res.end(`<header class="masthead"><a class="brand">Plotline</a><div class="header-actions"></div></header>
+ res.end(`<!doctype html><link rel="stylesheet" href="/studio.css"><header class="masthead"><a class="brand">Plotline</a><div class="header-actions"></div></header>
  <main>${['home','map','pdf','hpgl'].map(s=>`<p><a id="${s}" data-studio="${s}" href="${s==='home'?'/':'/'+s}">${s}</a></p>`).join('')}</main>
  <script type="module">import {studioNavigation} from '/studio-navigation.js';
  window.requests=[];window.unsaved='working recipe';window.loads=performance.timeOrigin;
@@ -49,7 +52,7 @@ try{
  const ready=context=>until(()=>evaluate(context,'!!window.ready'),'fixture ready');
  const click=async(context,target)=>{
   await cmd('browsingContext.activate',{context});
-  const [x,y]=JSON.parse(await evaluate(context,`JSON.stringify((()=>{const r=document.getElementById('${target}').getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())`));
+  const [x,y]=JSON.parse(await evaluate(context,`JSON.stringify((()=>{const r=document.querySelector('#${target}').getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())`));
   // A real input action matters: script.evaluate(userActivation:true) doesn't
   // exercise Firefox's native click/popup focus path.
   await cmd('input.performActions',{context,actions:[{type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',x,y},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]});
@@ -82,7 +85,35 @@ try{
    assert.equal((await tabs()).length,4,'No extra tabs');
   }
  }
- console.log(`PASS Firefox ${session.capabilities.browserVersion}: all 12 directions foreground the existing tab, before and after reloading all four; editors preserved, no duplicates.`);
+ // Simulate a focus refusal in another browser window. Leave visibility,
+ // document.hasFocus, window.open and native tab selection to Firefox.
+ const old=members.find(t=>t.url===base+'/hpgl');
+ const before=await evaluate(old.context,'requests.length');
+ await evaluate(old.context,'window.focus=()=>{}');
+ const {context:source}=await cmd('browsingContext.create',{type:'window'});
+ await cmd('browsingContext.navigate',{context:source,url:base+'/mazes',wait:'complete'});await ready(source);
+ const sender=(await tabs()).find(t=>t.context===source);
+ assert.notEqual(sender.clientWindow,old.clientWindow);
+ await evaluate(source,"document.getElementById('hpgl').href='/hpgl#chosen-plot'");
+ await click(source,'hpgl');
+ await until(()=>evaluate(source,"document.querySelector('#notice a')?.textContent==='Open here'"),'Open here offered in second window');
+ assert.equal((await tabs()).length,5,'Only the operator can request a copy');
+ assert.equal(await evaluate(old.context,'requests.length'),before+1);
+ await click(source,'notice a');
+ await until(async()=> (await tabs()).length===6,'Open here created a tab');
+ const local=(await tabs()).find(t=>t.context!==source&&!members.some(m=>m.context===t.context));
+ await ready(local.context);
+ assert.equal(local.clientWindow,sender.clientWindow,'New tab belongs to the requesting window');
+ assert.equal(await evaluate(local.context,'location.href'),base+'/hpgl#chosen-plot');
+ await until(()=>evaluate(local.context,'document.hasFocus()'),'New tab is in front');
+ assert.equal(await evaluate(source,'document.visibilityState'),'hidden');
+ await cmd('browsingContext.activate',{context:old.context});
+ await click(source,'hpgl');
+ await until(()=>evaluate(local.context,'requests.length===1&&document.hasFocus()'),'Next click selects the local tab');
+ assert.equal(await evaluate(old.context,'requests.length'),before+1);
+ assert.equal(await evaluate(old.context,'unsaved'),'working recipe');
+ assert.equal((await tabs()).length,6);
+ console.log(`PASS Firefox ${session.capabilities.browserVersion} foreground selection in all 12 directions before and after reload, plus explicit Open here between two windows and subsequent reuse.`);
 }finally{
  ws?.close();proc.kill();await exited;server.close();await rm(profile,{recursive:true,force:true});
 }

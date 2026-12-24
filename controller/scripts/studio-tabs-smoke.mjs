@@ -51,6 +51,7 @@ try{
  // Focus denial must never cause a duplicate or claim that the tab was raised.
  await hpgl.evaluate(()=>{window.focus=()=>{};document.hasFocus=()=>false;});
  await pdf.locator('#open-plot').click();await pdf.getByRole('status').filter({hasText:'existing HPGL Studio tab'}).waitFor();assert.equal(context.pages().length,3);
+ assert.equal(await pdf.getByRole('link',{name:'Open here'}).getAttribute('href'),base+'/hpgl#new-drawing');
  assert.equal(await pdf.locator('.studio-notice').count(),1,'Navigation uses the shared notice surface');
  await pdf.getByRole('button',{name:'Dismiss message'}).click();await pdf.locator('#notice').waitFor({state:'hidden'});
  await pdf.locator('#open-plot').click();await pdf.locator('#notice').waitFor();await pdf.locator('#notice').waitFor({state:'hidden',timeout:7000});
@@ -114,5 +115,113 @@ try{
   }
  }
  await family.close();
- assert.deepEqual(errors,[]);console.log('PASS independent tabs from Open plot/landing, editor preservation, reload, startup queue, lost acknowledgement, dismissible/expiring focus notice, related-window recovery, landing logo/switcher reuse, and closed-tab replacement.');
+ await checkOpenHere();
+ await checkRelatedTabPreference();
+ assert.deepEqual(errors,[]);console.log('PASS independent tabs, related-window recovery, reload, startup queue, lost acknowledgement, dismissible/expiring focus notice, Open here, preferred tab selection, workspace preservation and closed-tab replacement.');
 }finally{console.log('Browser tabs:',context.pages().map(p=>p.url()));await browser.close();await new Promise(r=>server.close(r));}
+
+async function checkOpenHere(){
+ const group=await browser.newContext();
+ group.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+ const ready=p=>p.locator('body[data-ready=true]').waitFor();
+ const fresh=async path=>{const p=await group.newPage();await p.goto(base+path);await ready(p);return p;};
+ const sender=await fresh('/map'),old=await fresh('/hpgl'),landing=await fresh('/');
+ const link=sender.getByRole('link',{name:'Open here',exact:true});
+ const deny=async page=>page.evaluate(()=>{window.focus=()=>{};document.hasFocus=()=>false;});
+ const announce=async page=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ const waitForRequest=(page,n)=>page.waitForFunction(count=>requests.length===count,n,{timeout:3000});
+ const openHere=async href=>{
+   await link.waitFor();
+   assert.equal(await link.getAttribute('href'),base+href);
+   const opened=sender.waitForEvent('popup');
+   await link.click();const p=await opened;
+   await ready(p);assert.equal(p.url(),base+href);
+   assert(await sender.locator('#notice').isHidden());
+   return p;
+ };
+ try{
+   await deny(old);
+   // A delayed focus acknowledgement may arrive after a different action.
+   // Never offer an actionable link for the superseded drawing.
+   await sender.evaluate(()=>{
+     document.getElementById('open-plot').click();
+     document.getElementById('nav-map').click();
+   });
+   await waitForRequest(old,1);await waitForRequest(sender,1);
+   await sender.waitForTimeout(350);
+   assert(await link.isHidden(),'A later navigation supersedes a delayed Open here action');
+   await sender.evaluate(()=>requests.length=0);await old.evaluate(()=>requests.length=0);
+   await old.evaluate(()=>window.unsaved='Keep these edits');
+   const before=await old.evaluate(()=>[loads,unsaved,location.href]);
+   const source=await sender.evaluate(()=>[loads,unsaved,location.href]);
+   await sender.locator('#open-plot').click();await waitForRequest(old,1);
+   await link.waitFor();assert.equal(group.pages().length,3,'No local copy until explicitly requested');
+   await sender.evaluate(()=>{window.nativeOpen=window.open;window.open=()=>null;});
+   await link.click();assert.match(await sender.locator('#notice').innerText(),/Allow the browser/);
+   await landing.locator('#landing-hpgl').click();await waitForRequest(old,2);
+   assert.equal(group.pages().length,3,'A blocked popup leaves the target unchanged');
+   await sender.evaluate(()=>window.open=window.nativeOpen);
+   const local=await openHere('/hpgl#new-drawing');
+   assert.equal(group.pages().length,4);
+   assert.deepEqual(await sender.evaluate(()=>[loads,unsaved,location.href]),source);
+   await announce(old);
+   await sender.locator('#open-plot').click();await waitForRequest(local,1);
+   await landing.locator('#landing-hpgl').click();await waitForRequest(local,2);
+   assert.deepEqual(await local.evaluate(()=>requests),[base+'/hpgl#new-drawing',base+'/hpgl']);
+   assert.deepEqual(await old.evaluate(()=>[loads,unsaved,location.href]),before);
+   assert.equal(await old.evaluate(()=>requests.length),2);
+   // The older tab can still work locally and navigate to other studios.
+   await old.locator('#nav-hpgl').click();await waitForRequest(old,3);
+   await old.locator('#nav-map').click();await waitForRequest(sender,1);
+   await local.reload();await ready(local);await old.reload();await ready(old);
+   await sender.reload();await ready(sender);
+   const late=await fresh('/mazes'),extra=await fresh('/hpgl');
+   await announce(extra);await announce(old);
+   await late.locator('#open-plot').click();await waitForRequest(local,1);
+   await sender.locator('#open-plot').click();await waitForRequest(local,2);
+   assert.equal(await old.evaluate(()=>requests.length),0);
+   assert.equal(await extra.evaluate(()=>requests.length),0);
+   await extra.close();
+   // Redirecting a second Studio preserves an exact source URL and is
+   // independent of the HPGL choice.
+   const pdf=await fresh('/pdf'),snapshot='/pdf?document=abc&page=2&conversion=xyz&snapshot=1';
+   await deny(pdf);
+   await sender.locator('#nav-pdf').evaluate((a,url)=>a.href=url,snapshot);
+   await sender.locator('#nav-pdf').click();await waitForRequest(pdf,1);
+   const here=await openHere(snapshot);
+   await announce(pdf);await late.locator('#nav-pdf').click();await waitForRequest(here,1);
+   await here.locator('#open-plot').click();await waitForRequest(local,3);
+   assert.equal(await pdf.evaluate(()=>requests.length),1);
+   await local.close();await announce(old);
+   const created=group.waitForEvent('page',{timeout:3000});await sender.locator('#open-plot').click();
+   const next=await created;await ready(next);assert.equal(next.url(),base+'/hpgl#new-drawing');
+   await landing.locator('#landing-hpgl').click();await waitForRequest(next,1);
+   assert.equal(await old.evaluate(()=>requests.length),0,'Closing the preferred tab does not revive an orphan');
+ }finally{await group.close();}
+}
+
+// Even without BroadcastChannel, an opener can have references to both the
+// original tab and its replacement. Test keyboard activation of the link too.
+async function checkRelatedTabPreference(){
+ const group=await browser.newContext();
+ group.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+ await group.addInitScript(()=>window.BroadcastChannel=undefined);
+ const sender=await group.newPage(),ready=p=>p.locator('body[data-ready=true]').waitFor();
+ try{
+   await sender.goto(base+'/patterns');await ready(sender);
+   await sender.evaluate(()=>document.hasFocus=()=>true);
+   let opened=sender.waitForEvent('popup');
+   await sender.locator('#open-plot').click();const old=await opened;await ready(old);
+   await old.evaluate(()=>document.hasFocus=()=>false);
+   await sender.locator('#open-plot').click();
+   const link=sender.getByRole('link',{name:'Open here'});await link.waitFor();
+   opened=sender.waitForEvent('popup');await link.press('Enter');const local=await opened;await ready(local);
+   await sender.reload();await ready(sender);
+   for(const p of [old,local])await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await sender.waitForFunction(()=>window.__plotlineRelatedWindows.size===2);
+   await sender.locator('#open-plot').click();
+   await local.waitForFunction(()=>requests.length===1,null,{timeout:3000});
+   assert.equal(await old.evaluate(()=>requests.length),1);
+   assert.equal(group.pages().length,3);
+ }finally{await group.close();}
+}

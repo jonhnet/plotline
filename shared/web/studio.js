@@ -62,7 +62,9 @@ export function studioNotice(message='',{kind='message',timeout=0,actions=[],key
     const links=document.createElement('div');links.className='studio-notice-actions';
     for(const action of actions){
       const control=document.createElement(action.href?'a':'button');control.textContent=action.label;
-      if(action.href)control.href=action.href;else{control.type='button';control.onclick=action.onClick;}
+      if(action.href)control.href=action.href;else control.type='button';
+      if(action.title)control.title=action.title;
+      if(action.onClick)control.onclick=action.onClick;
       links.append(control);
     }
     content.append(links);

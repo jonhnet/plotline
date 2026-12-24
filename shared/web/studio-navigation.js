@@ -9,6 +9,20 @@ export const studios={
   hpgl:{name:'HPGL Studio',path:'/hpgl',color:'#a87935',description:'Choose physical pens and plot'}
 };
 const destinations={...studios,home:{name:'Plotline',path:'/'}};
+const uniqueId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+const preferenceKey=studio=>'plotline-preferred-tab-'+studio;
+const ordinaryClick=event=>event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey;
+function isStudioTabName(studio,name){
+  const prefix='plotline-'+studio+'-';
+  return typeof name==='string'&&name.startsWith(prefix)&&/^[a-z0-9]+-[a-z0-9]+(?:-[a-z0-9]+-[a-z0-9]+)?$/.test(name.slice(prefix.length));
+}
+// For a choice named N, a later independent tab is named N-<id>. It can
+// stand in if N closes. Earlier copies have unrelated names and stay retired.
+function tabRank(name,preferred){
+  if(!preferred)return 1;
+  if(name===preferred)return 2;
+  return name?.startsWith(preferred+'-')?1:0;
+}
 let current;
 const appOrigin=new URL(document.querySelector('meta[name=plotline-root]')?.content||location.origin).origin;
 export function studioURL(studio,value){
@@ -52,10 +66,24 @@ export function sourceLinks({authoring,pdf}={}){
   return links;
 }
 export function studioNavigation({studio=null,open=()=>{},exportWorkspace,importWorkspace}={}){
-  const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),peers=new Map(),handles=new Map(),queue=[],pending=new Map(),received=new Set();
+  const id=uniqueId(),peers=new Map(),handles=new Map(),queue=[],pending=new Map(),received=new Set();
   const related=new Set();window.__plotlineRelatedWindows=related;
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('plotline-studios-v1'):null;
-  const destination=studio||'home',name='plotline-'+destination+'-'+id,self={id,studio:destination,name,navigation:2};let ready=false,chain=Promise.resolve();
+  // Share the choice with new senders via storage. Already-open tabs can
+  // also exchange it over the channel when storage isn't available.
+  const choices=new Map();
+  function preferredTab(target){
+    try{
+      const name=localStorage.getItem(preferenceKey(target));
+      if(isStudioTabName(target,name))return name;
+    }catch{}
+    return choices.get(target);
+  }
+  const destination=studio||'home',prefix='plotline-'+destination;
+  // Window identity survives reloads. The message id above is per page load.
+  const name=isStudioTabName(destination,window.name)
+    ?window.name:(preferredTab(destination)||prefix)+'-'+id;
+  const self={id,studio:destination,name,navigation:2};let ready=false,chain=Promise.resolve();
   window.name=name;if(studio)document.body.dataset.studio=studio;
   function registerWithRelated(){
     // Reusing a named tab can change its opener (notably in Firefox). Keep
@@ -72,11 +100,30 @@ export function studioNavigation({studio=null,open=()=>{},exportWorkspace,import
     if(!ready){queue.push(url);return;}
     chain=chain.then(()=>open(new URL(url))).catch(error=>report(error.message));
   }
-  let dismissFocusNotice;
-  function report(text,url,{temporary=false}={}){
-    const dismiss=studioNotice(text,{kind:temporary?'info':'message',timeout:temporary?5000:0,
-      actions:url?[{label:'Open here',href:url}]:[],key:Symbol(),source:'navigation'});
-    if(temporary)dismissFocusNotice=dismiss;
+  let dismissFocusNotice,lastVisit=0;
+  function report(text,url){
+    studioNotice(text,{actions:url?[{label:'Open here',href:url}]:[],key:Symbol(),source:'navigation'});
+  }
+  function offerLocalTab(target,href,blocked=false){
+    const studioName=destinations[target].name;
+    const message=blocked?'Allow the browser to open a new '+studioName+' tab and try again.':
+      'Opened in your existing '+studioName+' tab. The browser kept this tab in front.';
+    const action={label:'Open here',href,title:'Open a new '+studioName+' tab in this window and use it for future links',onClick:event=>{
+      if(!ordinaryClick(event))return;
+      event.preventDefault();
+      // Launch directly during this click. Normal studio navigation would
+      // discover the remote tab again. Never retarget a blocked popup.
+      const name='plotline-'+target+'-'+uniqueId();
+      const handle=window.open(href,name);
+      if(!handle){offerLocalTab(target,href,true);return;}
+      handles.set(target,handle);related.add(handle);
+      choices.set(target,name);
+      try{localStorage.setItem(preferenceKey(target),name);}catch{}
+      channel?.postMessage({type:'prefer',id,studio:target,name});
+      dismiss();handle.focus();
+    }};
+    const dismiss=studioNotice(message,{kind:'info',timeout:blocked?0:5000,actions:[action],key:Symbol(),source:'navigation'});
+    dismissFocusNotice=dismiss;
   }
   function accept(data,reply){
     if(data?.type!=='plotline-open'||data.studio!==destination)return;
@@ -92,11 +139,14 @@ export function studioNavigation({studio=null,open=()=>{},exportWorkspace,import
   function acknowledged(data){
     const request=pending.get(data.request);if(!request||request.peer&&request.peer!==data.id)return;
     clearInterval(request.timer);pending.delete(data.request);
-    if(data.focused===false)setTimeout(()=>{if(document.hasFocus())report('Opened in your existing '+destinations[request.studio].name+' tab; the browser kept this tab in front.',undefined,{temporary:true});},200);
+    if(data.focused===false)setTimeout(()=>{
+      if(request.visit===lastVisit&&document.hasFocus())offerLocalTab(request.studio,request.href);
+    },200);
   }
   if(channel)channel.onmessage=({data})=>{
     if(!data||data.id===id)return;
     if(data.type==='hello'){announce();return;}
+    if(data.type==='prefer'&&destinations[data.studio]&&isStudioTabName(data.studio,data.name))choices.set(data.studio,data.name);
     if(data.type==='presence'&&destinations[data.studio]&&typeof data.name==='string')peers.set(data.id,{...data,seen:Date.now()});
     if(data.type==='bye')peers.delete(data.id);
     if(data.to!==id)return;
@@ -120,30 +170,43 @@ export function studioNavigation({studio=null,open=()=>{},exportWorkspace,import
   channel?.postMessage({type:'hello',id});announce();
   const heartbeat=setInterval(announce,5000);
   window.addEventListener('pagehide',event=>{channel?.postMessage({type:'bye',id});if(!event.persisted){clearInterval(heartbeat);channel?.close();}});window.addEventListener('pageshow',announce);window.addEventListener('focus',announce);
-  const findPeer=target=>[...peers.values()].filter(p=>p.studio===target&&Date.now()-p.seen<120000).sort((a,b)=>b.seen-a.seen)[0];
-  function knownHandle(target,peer){
+  function findTab(target){
+    const preferred=preferredTab(target);
+    const peer=[...peers.values()].filter(p=>p.studio===target&&Date.now()-p.seen<120000&&tabRank(p.name,preferred))
+      .sort((a,b)=>tabRank(b.name,preferred)-tabRank(a.name,preferred)||b.seen-a.seen)[0];
     // Only use actual references. Looking up an unrelated tab by window.name
     // can CREATE a new tab even when BroadcastChannel confirms it exists.
     const queue=[handles.get(target),window.opener,...related],seen=new Set([window]);
+    let fallback=null;
     for(let i=0;i<queue.length&&i<64;i++)try{
       const handle=queue[i];if(!handle||seen.has(handle))continue;seen.add(handle);
       if(handle.closed){related.delete(handle);continue;}
       if(handle.location.origin!==location.origin)continue;
-      if(handle.location.pathname===destinations[target].path&&(!peer||handle.name===peer.name))return handle;
+      if(handle.location.pathname===destinations[target].path){
+        if(handle.name===preferred)return {peer:peer?.name===preferred?peer:null,handle};
+        if((!peer||handle.name===peer.name)&&tabRank(handle.name,preferred)){
+          if(!preferred)return {peer,handle};
+          fallback??=handle;
+        }
+      }
       queue.push(handle.opener,...(handle.__plotlineRelatedWindows||[]));
     }catch{}
-    return null;
+    return {peer,handle:fallback};
   }
-  function handoff(target,url,peer,handle){
+  function handoff(target,url,peer,handle,visit){
     if(peer&&peer.navigation!==2&&!handle){report('Reload your existing '+destinations[target].name+' tab once to enable tab reuse.');return;}
     const request=id+'-'+Math.random().toString(36).slice(2);let tries=0;
     const send=()=>{
-      if(++tries>40){clearInterval(pending.get(request)?.timer);pending.delete(request);report('Could not reach the existing '+destinations[target].name+' tab. Select it and reload if needed.',url.href);return;}
+      if(++tries>40){
+        clearInterval(pending.get(request)?.timer);pending.delete(request);
+        if(visit===lastVisit)report('Could not reach the existing '+destinations[target].name+' tab. Select it and reload if needed.',url.href);
+        return;
+      }
       const data={type:'plotline-open',id,to:peer?.id,studio:target,url:url.href,request};
       if(peer?.navigation===2)channel.postMessage(data);
       else if(handle&&!handle.closed)handle.postMessage(data,location.origin);
     };
-    pending.set(request,{timer:setInterval(send,150),peer:peer?.navigation===2?peer.id:null,studio:target});
+    pending.set(request,{timer:setInterval(send,150),peer:peer?.navigation===2?peer.id:null,studio:target,href:url.href,visit});
     if(handle){
       related.add(handle);
       // A verified reference proves this is a related window. Let a direct
@@ -160,19 +223,20 @@ export function studioNavigation({studio=null,open=()=>{},exportWorkspace,import
     send();
   }
   async function navigate(target,value){
+    const visit=++lastVisit;
     dismissFocusNotice?.();dismissFocusNotice=null;
     const url=studioURL(target,value);
     if(appOrigin!==location.origin){window.open(url.href,'plotline-legacy-'+target);return;}
     if(target===destination){receive(url.href);return;}
-    let peer=findPeer(target),handle=knownHandle(target,peer);
+    let {peer,handle}=findTab(target);
     if(!peer&&!handle&&channel){
       // Discovery may still be in flight after opening the landing page. Probe
       // before deciding to open anything; don't rely on a five-second heartbeat.
       channel.postMessage({type:'hello',id});
       await new Promise(resolve=>setTimeout(resolve,120));
-      peer=findPeer(target);handle=knownHandle(target,peer);
+      ({peer,handle}=findTab(target));
     }
-    if(peer||handle){handoff(target,url,peer,handle);return;}
+    if(peer||handle){handoff(target,url,peer,handle,visit);return;}
     handle=handles.get(target);
     // A second click while a newly opened studio loads uses the saved handle.
     if(handle&&!handle.closed){try{if(handle.location.href==='about:blank'){handle.location.replace(url.href);handle.focus();return;}}catch{}}
@@ -182,7 +246,7 @@ export function studioNavigation({studio=null,open=()=>{},exportWorkspace,import
   }
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[data-studio]');
-    if(!link||!link.hasAttribute('href')||link.getAttribute('aria-disabled')==='true'||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    if(!link||!link.hasAttribute('href')||link.getAttribute('aria-disabled')==='true'||!ordinaryClick(event))return;
     event.preventDefault();navigate(link.dataset.studio,link.href);link.closest('details')?.removeAttribute('open');
   });
   const header=document.querySelector('.masthead');let sources;
