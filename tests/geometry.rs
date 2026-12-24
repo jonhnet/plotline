@@ -298,6 +298,48 @@ fn closed_dash_has_no_false_cap_at_seam() -> Result<()> {
 }
 
 #[test]
+fn line_after_close_starts_a_separate_subpath_at_the_last_move() -> Result<()> {
+    let mut path = rect(1., 2., 3., 4.);
+    path.extend(rect(10., 20., 5., 6.));
+    path.push(Command::Line { p: [0., 20.] });
+    let paths = g::flatten(&path, I, 0.01)?;
+    assert_eq!(paths.len(), 3);
+    assert_eq!(paths[1].first(), paths[1].last());
+    assert_eq!(paths[2], [[10., 20.], [0., 20.]]);
+    Ok(())
+}
+
+#[test]
+fn curve_after_repeated_close_matches_an_explicit_move() -> Result<()> {
+    let mut path = rect(10., 20., 5., 6.);
+    let mut explicit = path.clone();
+    let curve = Command::Cubic {
+        p1: [7., 22.],
+        p2: [5., 27.],
+        p3: [2., 20.],
+    };
+    path.extend([Command::Close, curve.clone()]);
+    explicit.extend([Command::Move { p: [10., 20.] }, curve]);
+    assert_eq!(g::flatten(&path, I, 0.01)?, g::flatten(&explicit, I, 0.01)?);
+    Ok(())
+}
+
+#[test]
+fn path_still_requires_an_initial_move() {
+    for command in [
+        Command::Line { p: [1., 2.] },
+        Command::Cubic {
+            p1: [1., 2.],
+            p2: [2., 3.],
+            p3: [3., 4.],
+        },
+        Command::Close,
+    ] {
+        assert!(g::flatten(&[command], I, 0.01).is_err());
+    }
+}
+
+#[test]
 fn repeated_vertices_round_dots_and_tangent_occlusion() -> Result<()> {
     assert!(g::flatten(&[Command::Move { p: [1., 1.] }], I, 0.01)?.is_empty());
     let commands = vec![

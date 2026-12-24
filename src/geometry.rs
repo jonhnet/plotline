@@ -53,30 +53,39 @@ pub fn flatten(commands: &[Command], m: Matrix, tolerance: f64) -> Result<Vec<Ve
     let scale_bound = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2] + m[3] * m[3]).sqrt();
     ensure!(scale_bound < 1e6, "Transform exceeds probe range");
     let mut path = BezPath::new();
-    let mut active = false;
-    for command in commands {
+    let mut subpath_start = None;
+    for (i, command) in commands.iter().enumerate() {
         match *command {
             Command::Move { p } => {
                 check_point(p)?;
-                path.move_to((p[0], p[1]));
-                active = true;
+                let start = (p[0], p[1]);
+                path.move_to(start);
+                subpath_start = Some(start);
             }
             Command::Line { p } => {
-                ensure!(active, "Line without move");
+                ensure!(subpath_start.is_some(), "Line without move");
                 check_point(p)?;
                 path.line_to((p[0], p[1]));
             }
             Command::Cubic { p1, p2, p3 } => {
-                ensure!(active, "Curve without move");
+                ensure!(subpath_start.is_some(), "Curve without move");
                 for p in [p1, p2, p3] {
                     check_point(p)?;
                 }
                 path.curve_to((p1[0], p1[1]), (p2[0], p2[1]), (p3[0], p3[1]));
             }
             Command::Close => {
-                ensure!(active, "Close without move");
+                let start = subpath_start.context("Close without move")?;
+                // Under PDF §8.5.2, repeated closes do nothing. A following
+                // segment starts a new subpath at the closed subpath's start.
+                let next = commands.get(i + 1);
+                if matches!(next, Some(Command::Close)) {
+                    continue;
+                }
                 path.close_path();
-                active = false;
+                if matches!(next, Some(Command::Line { .. } | Command::Cubic { .. })) {
+                    path.move_to(start);
+                }
             }
         }
     }
