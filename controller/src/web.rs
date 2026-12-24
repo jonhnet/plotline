@@ -75,6 +75,24 @@ pub fn router_with_plotter(store: Store, plotter: Option<Arc<crate::plot::Plotte
     let mazes = crate::mazes::router(store.clone());
     Router::new()
         .route(
+            "/hp7585b-sheets.json",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "application/json")],
+                    crate::media::SHEETS_JSON,
+                )
+            }),
+        )
+        .route(
+            "/paper-catalog.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../shared/web/paper-catalog.js"),
+                )
+            }),
+        )
+        .route(
             "/paper-units.js",
             get(|| async {
                 (
@@ -89,6 +107,15 @@ pub fn router_with_plotter(store: Store, plotter: Option<Arc<crate::plot::Plotte
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../../shared/web/studio.js"),
+                )
+            }),
+        )
+        .route(
+            "/recipe-paper.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../shared/web/recipe-paper.js"),
                 )
             }),
         )

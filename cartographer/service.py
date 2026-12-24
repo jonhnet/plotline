@@ -170,7 +170,8 @@ class Handler(BaseHTTPRequestHandler):
                             if json.loads(result.read_text()).get('recipe_hash')==key:
                                 return self.json(json.loads((result.parent/'recipe.json').read_text()))
                         raise FileNotFoundError('The source map snapshot is unavailable')
-                if path in ('/inksets.js','/inksets.css','/preview-navigation.js','/studio.js','/studio.css','/studio-navigation.js','/paper-units.js'):
+                if path in ('/inksets.js','/inksets.css','/preview-navigation.js','/studio.js','/studio.css','/studio-navigation.js','/paper-units.js',
+                            '/paper-catalog.js','/hp7585b-sheets.json'):
                     file=ROOT/'shared/web'/path[1:]
                     return self.send_data(file.read_bytes(),mimetypes.guess_type(file.name)[0] or 'text/plain')
                 if path == '/api/capabilities':

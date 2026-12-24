@@ -378,19 +378,47 @@ try {
     await page.locator("#placement-status").textContent(),
     /too large/,
   );
-  for (const [value, x, y] of [
-    ["558.8,431.8", 558.8, 431.8],
-    ["863.6,558.8", 863.6, 558.8],
-    ["1117.6,863.6", 1117.6, 863.6],
+  assert.deepEqual(await page.locator('#paper-preset option').allTextContents(),[
+    'Letter · 215.9 × 279.4 mm','Tabloid · 279.4 × 431.8 mm','ANSI C · 431.8 × 558.8 mm',
+    'ANSI D · 558.8 × 863.6 mm','ANSI E · 863.6 × 1117.6 mm','ARCH C · 457.2 × 609.6 mm',
+    'ARCH D · 609.6 × 914.4 mm','ARCH E · 914.4 × 1219.2 mm','Custom',
+  ]);
+  for (const [x, y, either] of [
+    [215.9,279.4,false],[431.8,279.4,false],[431.8,558.8,false],[863.6,558.8,true],
+    [1117.6,863.6,false],[457.2,609.6,false],[914.4,609.6,true],[1219.2,914.4,false],
   ]) {
+    const value=[x,y].join(',');
     await showPane("plotter");await page.locator("#paper-preset").selectOption(value);
     await saved();
     const planned = await getSetup(id);
     assert.equal(planned.paper_x_mm, x);
     assert.equal(planned.paper_y_mm, y);
+    assert(await page.locator('#sheet-loading-issue').isHidden());
+    assert.equal(await page.locator('#swap-feed-edge').isEnabled(),either);
+    if(either){
+      await page.locator('#paper-details').evaluate(el=>el.open=true);
+      for(const feed of [y,x]){
+        await page.locator('#swap-feed-edge').click();
+        await saved();
+        assert.equal((await getSetup(id)).paper_x_mm,feed);
+        assert.equal(await page.locator('#paper-preset').inputValue(),value);
+      }
+    }
   }
   await showPane("plotter");await page.locator("#paper-preset").selectOption("431.8,279.4");
   await saved();
+  // Legacy or manually entered dimensions may put Tabloid's 17-inch side
+  // across the platen. Offer a correction without changing the artwork.
+  await page.locator("#paper-details").evaluate(el=>el.open=true);
+  for(const [axis,value] of [["x","279.4"],["y","431.8"]]){
+    await page.locator("#paper-"+axis).fill(value);
+    await page.locator("#paper-"+axis).press("Tab");
+  }
+  assert.match(await page.locator('#sheet-loading-issue').innerText(),/cannot grip 431.8 mm.*Swap feed edge/);
+  await page.locator('#swap-feed-edge').click();
+  await saved();
+  assert(await page.locator('#sheet-loading-issue').isHidden());
+  assert.equal((await getSetup(id)).paper_y_mm,279.4);
   // Layout writes and export require same-origin custom headers too.
   for (const suffix of ["setup", "prepared.hpgl"]) {
     const res = await fetch(`${url}/api/jobs/${id}/${suffix}`, {
@@ -412,7 +440,7 @@ try {
   );
   // Letter-sized asymmetric L: two orientations fit, with the 39 mm margin
   // above or below upright artwork. Check the actual SVG, raster and export.
-  const letterSource = "IN;PA;SP1;PU0,0;PD7428,0,7428,8936;PU;SP0;";
+  const letterSource = "IN;PA;SP1;PU0,0;PD8936,0,8936,6000;PU;SP0;";
   const letterResponse = await fetch(
     `${url}/api/jobs?name=Letter%20orientations.hpgl&units_per_mm=40`,
     {
@@ -426,14 +454,8 @@ try {
   await openJob("Letter orientations");
   await ready();
   await page.locator("#travel-toggle").uncheck();
-  await showPane("plotter");await page.locator("#paper-preset").selectOption("279.4,215.9");
-  await page.locator("#paper-details").evaluate((el) => (el.open = true));
-  for (const x of [215.9, 279.4]) {
-    await page.locator("#swap-feed-edge").click();
-    await saved();
-    assert.equal((await getSetup(letter.id)).paper_x_mm, x);
-    assert.equal(await page.locator("#paper-preset").inputValue(), "279.4,215.9");
-  }
+  await showPane("plotter");await page.locator("#paper-preset").selectOption("215.9,279.4");
+  assert(await page.locator("#swap-feed-edge").isDisabled());
   await page.locator("#paper-details").evaluate((el) => (el.open = false));
   let firstLetterExport;
   for (const angle of [0, 90, 180, 270, 0]) {
@@ -441,10 +463,10 @@ try {
     await saved();
     const planned = await getSetup(letter.id);
     assert.equal(planned.rotation, angle);
-    assert.equal(planned.paper_x_mm, 279.4);
-    assert.equal(planned.paper_y_mm, 215.9);
+    assert.equal(planned.paper_x_mm, 215.9);
+    assert.equal(planned.paper_y_mm, 279.4);
     assert.deepEqual(planned.margins_mm, [39, 15, 15, 15]);
-    assert.equal(await page.locator("#paper-preset").inputValue(), "279.4,215.9");
+    assert.equal(await page.locator("#paper-preset").inputValue(), "215.9,279.4");
     const margins = await page.evaluate(() => {
       const p = document.getElementById("sheet-outline").getBBox(),
         w = document.getElementById("drawing-window").getBBox();
@@ -479,7 +501,7 @@ try {
         arrowUp: arrow.x1.baseVal.value === arrow.x2.baseVal.value
           && arrow.y2.baseVal.value < arrow.y1.baseVal.value };
     });
-    assert.ok(Math.abs(upright.aspect - 7428 / 8936) < 0.02);
+    assert.ok(Math.abs(upright.aspect - 8936 / 6000) < 0.02);
     assert.ok(upright.arrowUp && upright.left === 0 && upright.right > 0);
     const fits = angle === 90 || angle === 270;
     assert.equal(await page.locator("#export-plan").isDisabled(), !fits);
@@ -487,7 +509,7 @@ try {
     assert.equal(result.status, fits ? 200 : 422);
     if (fits) {
       const commands = await result.text();
-      assert.match(commands, angle === 90 ? /PU4468,-3714;/ : /PU-4468,3714;/);
+      assert.match(commands, angle === 90 ? /PU3000,-4468;/ : /PU-3000,4468;/);
       if (angle === 90) firstLetterExport = commands;
       else assert.notEqual(commands, firstLetterExport);
       // Looking from the machine never alters the prepared coordinates.

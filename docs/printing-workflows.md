@@ -61,6 +61,41 @@ acceptance applies only to the exact selected pen and source requirement. A PDF-
 HPGL Studio shows the sheet to load rather than a collection of disabled layout
 controls. Raw HPGL imports retain their existing placement tools.
 
+## HP 7585B paper and loading
+
+Pick the size once. The menu lists the shorter side first, even after you turn
+the sheet. **Across the platen** means the dimension between the rollers.
+The other dimension runs along the feed.
+
+| Sheet | Size in inches | Inches across the platen |
+| --- | --- | --- |
+| Letter | 8.5 × 11 | 11 |
+| Tabloid | 11 × 17 | 11 |
+| ANSI C | 17 × 22 | 22 |
+| ANSI D | 22 × 34 | 22 or 34 |
+| ANSI E | 34 × 44 | 34 |
+| ARCH C | 18 × 24 | 24 |
+| ARCH D | 24 × 36 | 24 or 36 |
+| ARCH E | 36 × 48 | 36 |
+
+The [HP 7585B sheet specifications, page 11](https://lastin.dti.supsi.ch/VET/graphics/HP-7585B/5953-9724--02-1984.pdf#page=11)
+allow 10½–11¾ or 21½–36½ inches across the platen and 8–48½ inches along
+the feed. Neither edge of ARCH A (9 × 12) or ARCH B (12 × 18) fits the rollers.
+For both D sizes the shorter edge goes across by default.
+
+Portrait and landscape work on every listed size. In PDF Studio, **Turn sheet**
+rotates the sheet and its margins together. **Paper loading** picks which edge
+gets the wide margin. Turning Tabloid end for end keeps 11 inches across and
+puts the wide margin on the opposite side. In HPGL Studio, **Swap feed edge**
+is available for raw HPGL when the other loading fits.
+
+The five Studios and the desktop print queue use a
+[shared sheet list](../shared/web/hp7585b-sheets.json) with
+[PWG media names](https://ftp.pwg.org/pub/pwg/candidates/cs-pwgmsn21-20230915-5101.1.pdf).
+Changing the display unit leaves the list and the drawing dimensions intact.
+Saved documents and incoming files can have other sizes. If the sheet cannot
+be loaded, select a target size in PDF Studio and check placement before previewing.
+
 ## Pen-aware HTTP boundary
 
 Use the existing [v1 PDF/ink/paper contract](../contracts/v1/README.md). The

@@ -2,23 +2,46 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
-pub const NAMED: &[(&str, f64, f64)] = &[
-    ("na_letter_8.5x11in", 215.9, 279.4),
-    ("na_legal_8.5x14in", 215.9, 355.6),
-    ("na_ledger_11x17in", 279.4, 431.8),
-    ("na_c_17x22in", 431.8, 558.8),
-    ("na_d_22x34in", 558.8, 863.6),
-    ("na_e_34x44in", 863.6, 1117.6),
-    ("na_arch-c_18x24in", 457.2, 609.6),
-    ("na_arch-d_24x36in", 609.6, 914.4),
-    ("na_arch-e_36x48in", 914.4, 1219.2),
-    ("iso_a4_210x297mm", 210., 297.),
-    ("iso_a3_297x420mm", 297., 420.),
-    ("iso_a2_420x594mm", 420., 594.),
-    ("iso_a1_594x841mm", 594., 841.),
-    ("iso_a0_841x1189mm", 841., 1189.),
-];
+// HP 5953-9724, p. 11. The right pinch wheel has two disjoint bands on
+// the 7585B. The sheet dimension along feed is checked separately.
+pub const SHEETS_JSON: &str = include_str!("../../shared/web/hp7585b-sheets.json");
+
+#[derive(Deserialize)]
+struct Sheet {
+    id: String,
+    size_mm: [f64; 2],
+    pwg: String,
+}
+#[derive(Deserialize)]
+struct Catalog {
+    platen_ranges_mm: Vec<[f64; 2]>,
+    feed_range_mm: [f64; 2],
+    sheets: Vec<Sheet>,
+}
+static CATALOG: LazyLock<Catalog> =
+    LazyLock::new(|| serde_json::from_str(SHEETS_JSON).expect("HP 7585B sheet catalog"));
+
+fn in_range(mm: f64, [min, max]: [f64; 2]) -> bool {
+    (min - 1e-6..=max + 1e-6).contains(&mm)
+}
+
+fn fits_platen(width: f64) -> bool {
+    CATALOG
+        .platen_ranges_mm
+        .iter()
+        .any(|&band| in_range(width, band))
+}
+
+fn fits_loading([w, h]: [f64; 2], angle: u16) -> bool {
+    let (feed, across) = if angle.is_multiple_of(180) {
+        (w, h)
+    } else {
+        (h, w)
+    };
+    fits_platen(across) && in_range(feed, CATALOG.feed_range_mm)
+}
 
 pub fn profile(size: [f64; 2]) -> Result<Value> {
     let [w, h] = size;
@@ -57,24 +80,21 @@ pub fn profile(size: [f64; 2]) -> Result<Value> {
 }
 
 pub fn catalog() -> Result<Value> {
-    let mut profiles = vec![profile([431.8, 279.4])?];
+    let mut profiles = vec![];
     let mut ipp = vec![];
-    for &(name, w, h) in NAMED {
-        let p = profile([w, h])?;
-        ipp.push(json!({"name":name,"profile":p}));
-        // Keep IPP's standard page dimensions. Studio's Letter preset starts
-        // with its 11-inch edge across the platen, independently of PDF rotation.
-        profiles.push(review_profile(if name == "na_letter_8.5x11in" {
-            [h, w]
-        } else {
-            [w, h]
-        })?);
+    for sheet in &CATALOG.sheets {
+        let [short, long] = sheet.size_mm;
+        // IPP always names the short edge first. Studio keeps the landscape
+        // Letter default and the original calibrated Tabloid profile.
+        let portrait = review_profile(sheet.size_mm)?;
+        profiles.push(match sheet.id.as_str() {
+            "letter" => review_profile([long, short])?,
+            "tabloid" => profile([long, short])?,
+            _ => portrait.clone(),
+        });
+        ipp.push(json!({"name":sheet.pwg,"profile":portrait}));
     }
     Ok(json!({"media_profiles":profiles,"ipp_media":ipp,"custom_range_mm":[1.,5080.]}))
-}
-
-fn fits_platen(width: f64) -> bool {
-    (279.4 - 1e-6..=914.4 + 1e-6).contains(&width)
 }
 
 /// New defaults select a usable loading without rotating or scaling the source.
@@ -82,7 +102,7 @@ fn fits_platen(width: f64) -> bool {
 pub fn review_profile(size: [f64; 2]) -> Result<Value> {
     let original = profile(size)?;
     let base = if size[0] >= size[1] { 0 } else { 90 };
-    let angle = if fits_platen(size[if base == 0 { 1 } else { 0 }]) {
+    let angle = if fits_loading(size, base) {
         base
     } else {
         (base + 90) % 180
@@ -157,8 +177,8 @@ impl Registration {
         let registration = Self::base_registration(media)?;
         if let Some(angle) = requested {
             ensure!(
-                fits_platen(registration.sheet_size_mm[if angle % 180 == 0 { 1 } else { 0 }]),
-                "HP7585 needs 11–36 inches across the platen; choose a different paper loading"
+                fits_loading(registration.sheet_size_mm, angle),
+                "HP 7585B sheets need 10.5–11.75 or 21.5–36.5 inches across the platen and 8–48.5 inches along the feed. Choose another loading or sheet."
             );
             ensure!(
                 angle == registration.rotation,
@@ -317,7 +337,7 @@ mod tests {
 
     #[test]
     fn loaded_rect_keeps_asymmetric_device_origin_in_all_four_loadings() -> Result<()> {
-        let source = profile([431.8, 279.4])?;
+        let source = profile([863.6, 558.8])?;
         let observed = observation([-3200, -2000, 4000, 3600]);
         for angle in [0, 90, 180, 270] {
             let media = orient_profile(&source, angle)?;
@@ -385,7 +405,7 @@ mod tests {
             [558.8, 431.8],
             [431.8, 558.8],
         ] {
-            let normal = profile(size).unwrap();
+            let normal = review_profile(size).unwrap();
             let before = Registration::for_media(&normal).unwrap();
             let mut reversed = normal.clone();
             reversed["orientation_deg"] = json!((before.rotation + 180) % 360);
@@ -445,8 +465,13 @@ mod tests {
             180,
             "Nominal fallback must also turn its calibrated default"
         );
-        let media = orient_profile(&profile([279.4, 431.8]).unwrap(), 180).unwrap();
-        assert_eq!(Registration::for_media(&media).unwrap().rotation, 180);
+        let portrait = profile([279.4, 431.8]).unwrap();
+        assert!(Registration::for_media(&orient_profile(&portrait, 180).unwrap()).is_err());
+        let media = orient_profile(&portrait, 270).unwrap();
+        assert_eq!(Registration::for_media(&media).unwrap().rotation, 270);
+        let across_17 = orient_profile(&base, 90).unwrap();
+        assert!(across_17.get("calibration").is_none());
+        assert!(Registration::for_media(&across_17).is_err());
         let mut media = base;
         media["calibration"]["sheet_to_device_units"] = json!([40., 1., 0., -40., 0., 0.]);
         assert!(Registration::for_media(&media).is_err());
@@ -454,12 +479,12 @@ mod tests {
 
     #[test]
     fn explicit_loading_changes_device_axes_without_changing_sheet_size() {
-        let base = profile([431.8, 279.4]).unwrap();
+        let base = profile([863.6, 558.8]).unwrap();
         for angle in [0, 90, 180, 270] {
             let media = orient_profile(&base, angle).unwrap();
             let registration = Registration::for_media(&media).unwrap();
             assert_eq!(registration.rotation, angle);
-            assert_eq!(registration.sheet_size_mm, [431.8, 279.4]);
+            assert_eq!(registration.sheet_size_mm, [863.6, 558.8]);
             let a = registration.point([60., 60.]);
             let b = registration.point([160., 60.]);
             let delta = [b[0] - a[0], b[1] - a[1]];
@@ -482,37 +507,65 @@ mod tests {
                     "{angle}: {point:?} outside {registration:?}"
                 );
             }
-            assert_eq!(media.get("calibration").is_some(), angle % 180 == 0);
         }
     }
 
     #[test]
-    fn letter_and_large_paper_choose_the_loadable_edge() {
-        for size in [
-            [279.4, 215.9],
-            [215.9, 279.4],
-            [863.6, 1117.6],
-            [1117.6, 863.6],
-            [914.4, 1219.2],
-        ] {
-            let media = review_profile(size).unwrap();
-            let reg = Registration::for_media(&media).unwrap();
-            assert!(fits_platen(
-                size[if reg.rotation % 180 == 0 { 1 } else { 0 }]
-            ));
-            let impossible = orient_profile(&media, (reg.rotation + 90) % 360).unwrap();
-            assert!(Registration::for_media(&impossible).is_err());
+    fn catalog_matches_available_sheets_and_ipp_sizes() -> Result<()> {
+        let expected = [
+            ("na_letter_8.5x11in", [215.9, 279.4], 279.4, false),
+            ("na_ledger_11x17in", [279.4, 431.8], 279.4, false),
+            ("na_c_17x22in", [431.8, 558.8], 558.8, false),
+            ("na_d_22x34in", [558.8, 863.6], 558.8, true),
+            ("na_e_34x44in", [863.6, 1117.6], 863.6, false),
+            ("na_arch-c_18x24in", [457.2, 609.6], 609.6, false),
+            ("na_arch-d_24x36in", [609.6, 914.4], 609.6, true),
+            ("na_arch-e_36x48in", [914.4, 1219.2], 914.4, false),
+        ];
+        let catalog = catalog()?;
+        let profiles = catalog["media_profiles"].as_array().unwrap();
+        let ipp = catalog["ipp_media"].as_array().unwrap();
+        assert_eq!(profiles.len(), expected.len());
+        assert_eq!(ipp.len(), expected.len());
+        assert_eq!(profiles[1], profile([431.8, 279.4])?);
+        for (i, (name, [short, long], across, either)) in expected.into_iter().enumerate() {
+            assert_eq!(ipp[i]["name"], name);
+            assert_eq!(ipp[i]["profile"]["sheet_size_mm"], json!([short, long]));
+            for media in [
+                &profiles[i],
+                &ipp[i]["profile"],
+                &review_profile([long, short])?,
+            ] {
+                let reg = Registration::for_media(media)?;
+                let [w, h] = reg.sheet_size_mm;
+                assert_eq!([w.min(h), w.max(h)], [short, long]);
+                assert_eq!(if reg.rotation % 180 == 0 { h } else { w }, across);
+                for angle in [0, 90, 180, 270] {
+                    let loading = orient_profile(media, angle)?;
+                    let valid = either || reg.rotation % 180 == angle % 180;
+                    assert_eq!(
+                        Registration::for_media(&loading).is_ok(),
+                        valid,
+                        "{name} at {angle}°"
+                    );
+                }
+            }
         }
-        let catalog = catalog().unwrap();
-        assert_eq!(
-            catalog["media_profiles"][1]["sheet_size_mm"],
-            json!([279.4, 215.9])
-        );
-        assert_eq!(catalog["media_profiles"][1]["orientation_deg"], 90);
-        assert_eq!(
-            catalog["ipp_media"][0]["profile"]["sheet_size_mm"],
-            json!([215.9, 279.4])
-        );
+        Ok(())
+    }
+
+    #[test]
+    fn right_roller_bands_and_feed_limits_are_inclusive() {
+        for across in [266.7, 279.4, 298.45, 546.1, 927.1] {
+            assert!(fits_loading([203.2, across], 0));
+            assert!(fits_loading([across, 1231.9], 90));
+        }
+        for inches in [8.5, 9., 10.49, 11.76, 12., 14., 17., 18., 21.49, 36.51, 44.] {
+            assert!(!fits_platen(inches * 25.4));
+        }
+        for feed in [203.19, 1231.91] {
+            assert!(!fits_loading([feed, 279.4], 180));
+        }
         for size in [[200., 200.], [1000., 1100.]] {
             assert!(Registration::for_media(&review_profile(size).unwrap()).is_err());
         }

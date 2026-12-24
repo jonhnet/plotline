@@ -22,6 +22,10 @@ const base=process.argv[2],out=process.argv[3];
   };
   await page.goto(base);await ready();
   assert.equal(await page.locator('#paper-size').inputValue(),'tabloid');
+  assert.deepEqual(await page.locator('#paper-size option').allTextContents(),[
+    'Letter · 8.5 × 11 in','Tabloid · 11 × 17 in','ANSI C · 17 × 22 in','ANSI D · 22 × 34 in',
+    'ANSI E · 34 × 44 in','ARCH C · 18 × 24 in','ARCH D · 24 × 36 in','ARCH E · 36 × 48 in']);
+
   assert.equal(await page.locator('#paper-orientation').inputValue(),'landscape');
   assert.equal(await page.locator('#paper-margins').inputValue(),'plotter');
   assert(await page.locator('#media-note').isHidden());
@@ -62,12 +66,15 @@ const base=process.argv[2],out=process.argv[3];
   // All named paper choices have valid server-side recipes in either orientation.
   for(const p of catalog.paper_sizes){
     await choose('paper-size',p.id);
-    for(const [angle,orientation] of ['landscape','portrait','landscape-reverse','portrait-reverse'].entries()){
+    for(const [i,orientation] of ['landscape','portrait','landscape-reverse','portrait-reverse'].entries()){
       await choose('paper-orientation',orientation);r=await current();
       const checked=await page.request.post(base+'/api/validate',{data:{recipe:r}});
       assert(checked.ok(),await checked.text());
       assert.deepEqual(r.media.sheet_size_mm,orientation.startsWith('portrait')?p.size_mm:[...p.size_mm].reverse());
+      const across=['letter','ansi-c','arch-c'].includes(p.id)?p.size_mm[1]:p.size_mm[0];
+      const angle=(r.media.sheet_size_mm[1]===across?0:1)+(i>=2?2:0);
       assert.equal(r.media.orientation_deg,angle*90);
+      assert((await page.locator('#paper-orientation option:checked').textContent()).endsWith(['left','top','right','bottom'][angle]));
       const [w,h]=r.media.sheet_size_mm,[x,y,rw,rh]=r.media.printable_rect_mm;
       const margins=[x,y,w-x-rw,h-y-rh];
       assert.equal(margins.indexOf(Math.max(...margins)),angle,'Wide margin follows the chosen edge');
@@ -117,7 +124,7 @@ const base=process.argv[2],out=process.argv[3];
   await ready();await page.screenshot({path:out+'/paper-portrait.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.screenshot({path:out+'/paper-mobile.png',fullPage:true});assert.deepEqual(errors,[]);
-  const result={passed:true,checks:['dense pen spacing stays in mm across paper unit changes','all four orientations place the wide margin correctly','all 68 named paper/orientation combinations validate','numeric margin summary removed','camera/scale/center retained','refresh and save/reload retain reverse orientation','offline snapshot preserved','custom margins and invalid edit rollback','legacy portrait migration without rewriting save','mobile fit'],directory:out};
+  const result={passed:true,checks:['dense pen spacing stays in mm across paper unit changes','all four orientations place the wide margin correctly','all 32 named paper/orientation combinations validate','numeric margin summary removed','camera/scale/center retained','refresh and save/reload retain reverse orientation','offline snapshot preserved','custom margins and invalid edit rollback','legacy portrait migration without rewriting save','mobile fit'],directory:out};
   fs.writeFileSync(out+'/results.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -74,6 +74,24 @@ try{
       await page.locator('.export-bar .tray>summary').click();const pdf=page.waitForEvent('download',{timeout:120000});await page.locator('#download-pdf').click();
       const artifact=await pdf;assert((await readFile(await artifact.path())).subarray(0,5).equals(Buffer.from('%PDF-')));
     }
+    // Keep unlisted sizes in saved recipes, and remove the extra row on an explicit change.
+    const sheetNames=['Letter','Tabloid','ANSI C','ANSI D','ANSI E','ARCH C','ARCH D','ARCH E'];
+    const choices=()=>page.locator('#paper option').evaluateAll(options=>options.map(o=>o.text.split(' · ')[0]));
+    assert.deepEqual(await choices(),sheetNames);
+    const older=structuredClone(design);
+    older.paper_id='hp7585-29700-21000';older.orientation=0;
+    older.media={schema:'plotline.media-profile/1',id:older.paper_id,label:'Saved A4',revision:1,
+      sheet_size_mm:[297,210],orientation_deg:90,printable_rect_mm:[15,39,267,156],content_inset_mm:1};
+    await importRecipe(older);
+    assert.deepEqual(await choices(),['Saved sheet',...sheetNames]);
+    await page.locator('#orientation').selectOption('90');await ready();
+    assert.deepEqual((await active()).recipe.media.sheet_size_mm,[210,297]);
+    assert.deepEqual((await active()).recipe.media.printable_rect_mm,[15,15,156,267]);
+    await page.locator('#paper').selectOption({label:'ANSI C · 17 × 22 in'});await ready();
+    assert.deepEqual(await choices(),sheetNames);
+    const selected=(await active()).recipe.media;
+    assert.deepEqual(selected.sheet_size_mm,[431.8,558.8]);
+    assert.equal(selected.orientation_deg%180,0,'ANSI C always has 22 inches across');
     // A clean browser can reopen the explicitly saved document from the library.
     const fresh=await browser.newContext(),reopened=await fresh.newPage();await reopened.goto(base+'/'+studio);
     await reopened.locator('body[data-ready=true]').waitFor();await reopened.locator('#open-library').click();

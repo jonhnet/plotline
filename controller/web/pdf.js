@@ -1,9 +1,10 @@
-import {bindPaperUnits,onPaperUnitChange,paperSize,paperLength,readPaperField,writePaperField} from '/paper-units.js';
+import {bindPaperUnits,onPaperUnitChange,paperSize,readPaperField,writePaperField} from '/paper-units.js';
 import {studioNavigation,openStudio,sourceLinks} from '/studio-navigation.js';
 import {usablePen,outputSlot,entrySources,resolveRecipePens,slotMaterial,unavailableSlots,recipeKey,screenPenChoices,rasterChannels,rasterRoleLabel,rasterAssignmentIssue,closestImagePen} from '/pdf-pens.js';
 import {renderPreviewControls,migrateStudioStorage,stable,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,editHistory,renderStudioProgress,wireStudioTrays,studioNotice as notice} from '/studio.js';
 import {previewNavigation} from '/preview-navigation.js';
-import {sheetAngle,platenWidth,fitsPlaten,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
+import {fitsLoading,loadingIssue,profileOptions,sameSheet} from '/paper-catalog.js';
+import {sheetAngle,sheetAxes,loadSheet,turnSheet,placePage} from '/pdf-paper.js';
 import {replaceSourceRecipe} from '/pdf-recipe.js';
 import {revealInk,renderInkSets,penTargets,nearest,equivalent,colorName,editCarousel,newInkId} from '/inksets.js';
 for(const storage of [sessionStorage,localStorage])migrateStudioStorage(storage,'plotline-pdf-workspace');
@@ -71,14 +72,7 @@ function showOffsets(offsets = paperOffsetsMm) {
   paperOffsetsMm = [...offsets];
   ["x", "y"].forEach((axis, i) => writePaperField($(`offset-${axis}`),offsets[i]));
 }
-function mediaLabel(profile) {
-  const name =
-    profile.id === "pdf-page"
-      ? "PDF page"
-      : profile.calibration?.device || (profile.id?.startsWith('hp7585-')?'HP7585':profile.label?.replace(/(?:\d+(?:\.\d+)?\s*[×x]\s*)?\d+(?:\.\d+)?\s*(?:mm|in(?:ches)?)\b/g,'').trim()) || 'Sheet';
-  return `${name} · ${sizeText(profile.sheet_size_mm)}`;
-}
-function paperLabels() {
+function paperLabels(value=$('media').value) {
   if (!doc?.inspection) return;
   for (const option of $("page").options) {
     const p = doc.inspection.pages.find(
@@ -86,16 +80,18 @@ function paperLabels() {
     );
     option.textContent = `${p.page_index + 1} · ${sizeText(p.source_size_mm)}`;
   }
-  for (const option of $("media").options) {
-    option.textContent =
-      option.value === "source"
-        ? `PDF page · ${sizeText(sourcePage().source_size_mm)}`
-        : mediaLabel(
-            option.value === "intent"
-              ? mediaSnapshot
-              : caps.media_profiles[Number(option.value)],
-          );
+  const select=$('media');
+  select.replaceChildren(new Option('Same as PDF page','source'),...profileOptions(caps.media_profiles,(_,i)=>i));
+  if(mediaSnapshot){
+    const index=caps.media_profiles.findIndex(p=>sameSheet(p.sheet_size_mm,mediaSnapshot.sheet_size_mm));
+    if(index>=0)value=String(index);
+    else if(stable(mediaSnapshot)===stable(sourcePage()?.default_media))value='source';
+    else{
+      value='intent';
+      select.add(new Option(`Saved sheet · ${sizeText(mediaSnapshot.sheet_size_mm)}`,value));
+    }
   }
+  select.value=value;
   paperSummary();
 }
 function placementKey(target) {
@@ -145,14 +141,18 @@ function paperSummary() {
   const sheet = target?.sheet_size_mm || source.source_size_mm;
   const printable = target?.printable_rect_mm.slice(2) || sheet;
   $('turn-sheet').disabled=!target;
-  $('sheet-loading').replaceChildren();
+  const loading=$('sheet-loading');
+  loading.replaceChildren();
   if(target)for(const angle of [0,90,180,270]){
-    const width=platenWidth(target,angle),valid=fitsPlaten(width);
-    const option=new Option(`${sizeText([width])} · wide margin ${['left','top','right','bottom'][angle/90]}${valid?'':width<279.4?' · too narrow':' · too wide'}`,String(angle));
-    option.disabled=!valid;$('sheet-loading').add(option);
+    const [feed,across]=sheetAxes(target,angle),valid=fitsLoading(feed,across);
+    if(!valid && angle!==sheetAngle(target))continue;
+    const side=['left','top','right','bottom'][angle/90];
+    const option=new Option(`${sizeText([across])} · wide margin ${side}${valid?'':' · unavailable'}`,String(angle));
+    option.disabled=!valid;
+    loading.add(option);
   }
-  $('sheet-loading').disabled=!target;
-  if(target)$('sheet-loading').value=String(sheetAngle(target));
+  loading.disabled=loading.options.length<2;
+  if(target)loading.value=String(sheetAngle(target));
   const issue=paperLoadingIssue();
   renderPlacement(target,issue,placed);
   $('sheet-loading-issue').textContent=issue;$('sheet-loading-issue').hidden=!issue;
@@ -184,7 +184,10 @@ function paperSummary() {
 }
 function paperLoadingIssue(){
   const target=doc&&sourcePage()?media():null;
-  return target&&!fitsPlaten(platenWidth(target))?`HP7585 needs ${paperLength(279.4)} to ${paperLength(914.4)} across the platen. Choose a supported loading or a different sheet.`:'';
+  if(!target)return '';
+  const [feed,across]=sheetAxes(target),issue=loadingIssue(feed,across);
+  if(!issue)return '';
+  return issue+(fitsLoading(across,feed)?' Choose another paper loading.':' Choose another target sheet.');
 }
 function readIntent() {
   const index = number("page"),
@@ -673,37 +676,31 @@ function setPlacement(selection) {
   showScale(p.scale);
   $("rotation").value = p.rotation_deg;
   showOffsets(p.offset_mm);
-  mediaSnapshot = selection?.target_media
-    ? clone(selection.target_media)
-    : null;
-  $("media").replaceChildren(
-    new Option("Source page size · uncalibrated", "source"),
-  );
-  for (let i = 0; i < caps.media_profiles.length; i++)
-    $("media").add(new Option(caps.media_profiles[i].label, String(i)));
-  if (selection?.target_media) {
-    $("media").add(
-      new Option(
-        `${selection.target_media.label} · document snapshot`,
-        "intent",
-      ),
-    );
-    $("media").value = "intent";
-  } else $("media").value = "source";
-  paperLabels();
+  setMedia(selection?.target_media);
+}
+function setMedia(target){
+  mediaSnapshot=target?clone(target):null;
+  paperLabels('source');
 }
 function media() {
   if ($("media").value === "source") return clone(sourcePage()?.default_media || null);
-  if ($("media").value === "intent") return clone(mediaSnapshot);
-  return clone(caps.media_profiles[Number($("media").value)]);
+  return clone(mediaSnapshot || caps.media_profiles[Number($("media").value)]);
 }
-function chooseMedia(target){
-  mediaSnapshot=target;
-  if(![...$('media').options].some(o=>o.value==='intent'))$('media').add(new Option('', 'intent'));
-  $('media').value='intent';paperLabels();dirty();
-}
-$('turn-sheet').onclick=()=>{const target=media();if(target)chooseMedia(turnSheet(target));};
-$('sheet-loading').onchange=()=>{const target=media(),angle=number('sheet-loading');if(target&&fitsPlaten(platenWidth(target,angle)))chooseMedia(loadSheet(target,angle));};
+// A turned or saved sheet occupies the matching size's row until the user
+// chooses another sheet. Keep its exact margins and registration meanwhile.
+$('media').oninput=()=>{
+  if($('media').value==='intent')return;
+  mediaSnapshot=null;
+  $('media').querySelector('[value="intent"]')?.remove();
+};
+$('turn-sheet').onclick=()=>{
+  const target=media();
+  if(target){setMedia(turnSheet(target));dirty();}
+};
+$('sheet-loading').onchange=()=>{
+  const target=media(),angle=number('sheet-loading');
+  if(target&&fitsLoading(...sheetAxes(target,angle))){setMedia(loadSheet(target,angle));dirty();}
+};
 // Working recipes belong to tabs; conversion results are immutable snapshots.
 let workspaceDocs=[],activeEntry=null,libraryItems=[],opening=0,applying=false,lastEdit=null,restoring=true;
 const documentName=entry=>entry.saved?.name||entry.source.name+(entry.sourceSnapshot?' · source version':'');

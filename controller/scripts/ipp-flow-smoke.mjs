@@ -80,7 +80,9 @@ STATUS successful-ok
   // Letter must load with its 11-inch side across the platen. The source PDF
   // stays portrait and full scale; this registration puts the wide margin left.
   assert.equal(before.length,2);assert.equal(first.pdf.registration.rotation,0);
-  assert.deepEqual(first.pdf.registration.sheet_size_mm,[215.9,279.4]);
+  // PDF points round-trip through floating point millimeters.
+  const [width,height]=first.pdf.registration.sheet_size_mm;
+  assert(Math.abs(width-215.9)<1e-6 && Math.abs(height-279.4)<1e-6);
   const original=await(await fetch(url+`/api/jobs/${first.id}/source.hpgl`)).text();
   const rulerPoints=s=>[...s.matchAll(/(?:PU|PD)(-?\d+),2988;/g)].map(m=>Number(m[1]));
   const ruler=rulerPoints(original);

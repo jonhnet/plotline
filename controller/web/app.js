@@ -1,3 +1,4 @@
+import {sheetOptions,feedAndPlaten,fitsLoading,loadingIssue,sameSheet} from '/paper-catalog.js';
 import {bindPaperUnits,onPaperUnitChange,paperSize,paperLength,readPaperField,writePaperField} from '/paper-units.js';
 import {studioNavigation,openStudio,sourceLinks,mapSourceURL} from '/studio-navigation.js';
 import {hpglWorkspace} from '/hpgl-workspace.js';
@@ -559,11 +560,7 @@ function renderDeviceReading(live=livePaperReading){
   if(observation)$('device-reading').textContent=`${live?'':'Saved reading · '}${observation.identity} drawable area ${paperSize([observation.limits[2]-observation.limits[0],observation.limits[3]-observation.limits[1]].map(n=>n/observation.units_per_mm))} · measured ${new Date(observation.observed_at).toLocaleString()}`;
 }
 function paperLabels(){
-  for(const option of $('paper-preset').options){
-    if(option.value==='custom')continue;
-    option.dataset.name??=option.textContent.trim().split(' · ')[0];
-    option.textContent=option.dataset.name+' · '+paperSize(option.value.split(',').map(Number).sort((a,b)=>a-b));
-  }
+  $('paper-preset').replaceChildren(...sheetOptions(s=>feedAndPlaten(s.size_mm).join(',')),new Option('Custom','custom'));
   $('margin-hint').textContent=`Normal-mode margins from the HP manual: ${paperLength(39)} at the back, ${paperLength(15)} elsewhere. Confirm the sheet and margins at calibration.`;
   renderDeviceReading();
 }
@@ -580,13 +577,8 @@ function paperControls(refreshFields=true) {
     );
   }
   // A paper size has the same name with either edge along the feed direction.
-  const orientations = [
-    `${setup.paper_x_mm},${setup.paper_y_mm}`,
-    `${setup.paper_y_mm},${setup.paper_x_mm}`,
-  ];
-  const preset = [...$("paper-preset").options].find((o) =>
-    orientations.includes(o.value),
-  );
+  const size=[setup.paper_x_mm,setup.paper_y_mm];
+  const preset=[...$('paper-preset').options].find(o=>o.value!=='custom' && sameSheet(size,o.value.split(',').map(Number)));
   $("paper-preset").value = preset?.value ?? "custom";
   for (const id of [
     "paper-preset",
@@ -599,6 +591,12 @@ function paperControls(refreshFields=true) {
     "margin-right",
   ])
     $(id).disabled = setup.window !== "planned" || !!setup.registration;
+  const swap=$('swap-feed-edge'),alternative=loadingIssue(setup.paper_y_mm,setup.paper_x_mm);
+  swap.disabled ||= !!alternative;
+  swap.title=alternative || 'Swap sheet dimensions along feed and across carriage';
+  const issue=setup.window==='planned' && !setup.registration ? loadingIssue(setup.paper_x_mm,setup.paper_y_mm) : '';
+  $('sheet-loading-issue').hidden=!issue;
+  $('sheet-loading-issue').textContent=issue && !alternative ? issue+' Use Swap feed edge.' : issue;
   $("paper-mode").disabled=!!setup.registration;
   $("turn-sheet").disabled=!!setup.registration;
   $("paper-controls").hidden=!!setup.registration;
@@ -837,7 +835,7 @@ $("paper-preset").onchange = () => {
   changeSetup();
 };
 $("swap-feed-edge").onclick = () => {
-  if (!setup) return;
+  if (!setup || !fitsLoading(setup.paper_y_mm,setup.paper_x_mm)) return;
   [setup.paper_x_mm, setup.paper_y_mm] = [setup.paper_y_mm, setup.paper_x_mm];
   changeSetup();
 };

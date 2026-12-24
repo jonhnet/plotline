@@ -1,8 +1,8 @@
 import {renderPreviewControls,studioNotice,stable,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,editHistory,renderStudioProgress,wireStudioTrays} from '/studio.js';
 import {studioNavigation,openStudio,studioTitle} from '/studio-navigation.js';
 import {renderInkSets,penTargets,sameMaterial,newInkId,colorName,revealInk} from '/inksets.js';
-import {bindPaperUnits,paperSize,paperLength,onPaperUnitChange,readPaperField,writePaperField} from '/paper-units.js';
-import {turnSheet} from '/pdf-paper.js';
+import {landscapeSheet,renderRecipePaper,readRecipePaper} from '/recipe-paper.js';
+import {bindPaperUnits,paperLength,onPaperUnitChange} from '/paper-units.js';
 import {previewNavigation} from '/preview-navigation.js';
 import {prepareAuthoredPlot,studioRequest,submissionID} from '/authoring-print.js';
 import {wireRecipeFiles} from '/recipe-files.js';
@@ -34,14 +34,13 @@ function initialInks(){
   for(const [slot,pen] of Object.entries(carousel.slots))if(pen.state==='loaded'&&pen.width_mm>0&&pen.color&&pen.color.toLowerCase()!=='#ffffff'){inks.push(loadedInk(slot,pen));}
   return inks.length?inks:[{id:'ink-black',label:'Black',color_srgb:'#000000',width_mm:.3}];
 }
-function baseMedia(profile){let media=clone(profile);if(media.sheet_size_mm[0]<media.sheet_size_mm[1])media=turnSheet(media);return media;}
 function newRecipe(family='square'){
   const profile=capabilities.media_profiles.find(p=>p.id==='hp7585-tabloid-landscape')||capabilities.media_profiles[0],inks=initialInks();
   const darkness=i=>[1,3,5].reduce((sum,j)=>sum+parseInt(i.color_srgb.slice(j,j+2),16),0);
   const black=inks.find(i=>/black/i.test(i.label))||inks.slice().sort((a,b)=>darkness(a)-darkness(b))[0],accent=inks.find(i=>i.id!==black.id)||black;
   return applyDetail({version:1,name:'Maze',family,detail:50,params:{columns:40,rows:27,seed:1,stretch:3,exits:[[0,.9],[1,.1]],mask:null},
     inks:[...new Map([black,accent].map(i=>[i.id,i])).values()],roles:[{label:'Walls',ink_id:black.id},{label:'Solution',ink_id:accent.id}],
-    plot_solution:false,media:baseMedia(profile),paper_id:profile.id,orientation:0,margin_mode:'plotter',custom_margin_mm:19.05});
+    plot_solution:false,media:landscapeSheet(profile),paper_id:profile.id,orientation:0,margin_mode:'plotter',custom_margin_mm:19.05});
 }
 function prune(){const used=new Set(active.recipe.roles.map(r=>r.ink_id));active.recipe.inks=active.recipe.inks.filter(i=>used.has(i.id));}
 function chrome(){
@@ -64,19 +63,11 @@ function mutate({controls=false}={}){
   prune();active.history.record(active.recipe);active.printError=null;remember();if(controls)renderControls();chrome();schedule();
 }
 function renderPaper(){
-  const r=active.recipe;const choices=capabilities.media_profiles.slice();if(!choices.some(p=>p.id===r.paper_id))choices.unshift({...r.media,id:r.paper_id});
-  $('paper').replaceChildren(...choices.map(p=>new Option(paperSize([...p.sheet_size_mm].sort((a,b)=>a-b)),p.id)));$('paper').value=r.paper_id;
-  $('orientation').value=r.orientation;$('margins').value=r.margin_mode;$('custom-margins').hidden=r.margin_mode!=='custom';writePaperField($('margin'),r.custom_margin_mm);
+  renderRecipePaper(active.recipe,capabilities.media_profiles);
 }
 function changePaper(){
-  const r=clone(active.recipe),profile=capabilities.media_profiles.find(p=>p.id===$('paper').value);if(!profile)throw Error('Refresh to select this sheet.');
-  r.paper_id=profile.id;r.orientation=Number($('orientation').value);r.margin_mode=$('margins').value;r.custom_margin_mm=readPaperField($('margin'));
-  let media=baseMedia(profile);for(let i=0;i<r.orientation/90;i++)media=turnSheet(media);
-  if(r.margin_mode==='custom'){
-    const m=r.custom_margin_mm;if(!Number.isFinite(m)||m<0||2*m+4>=Math.min(...media.sheet_size_mm))throw Error('Margins leave no drawable area.');
-    media={...media,id:'maze-custom-margins',label:'Custom margins',printable_rect_mm:[m,m,media.sheet_size_mm[0]-2*m,media.sheet_size_mm[1]-2*m]};
-  }
-  r.media=media;applyDetail(r);active.recipe=r;mutate({controls:true});
+  const r=readRecipePaper(active.recipe,capabilities.media_profiles,'maze');
+  applyDetail(r);active.recipe=r;mutate({controls:true});
 }
 function renderControls(){
   const r=active.recipe,p=r.params;$('family').value=r.family;

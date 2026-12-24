@@ -37,7 +37,8 @@ required. The original README and `Maze.java`, `SolvedMaze.java`,
   Preparing once with it checked and again unchecked creates two separate
   retained drafts in the HPGL library. The automatic layout reserves both role
   widths so even a fatter solution pen cannot shift the walls between versions.
-- Shared paper profiles, rotations, measured or custom margins, preferred paper
+- [Shared paper profiles](printing-workflows.md#hp-7585b-paper-and-loading),
+  rotations, measured or custom margins, preferred paper
   units (decimal inches by default), and Walls/Solution ink assignments. Pen
   diameters stay in mm. The carousel is read, never changed by authoring.
 - Save, Save As, library, document tabs, undo/redo, PDF/SVG downloads,

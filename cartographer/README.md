@@ -14,15 +14,16 @@ their saved choices, and all three can be turned off in the map controls.
 
 ## Paper and margins
 
-**Paper**, **Orientation**, and **Margins** are independent controls. Paper lists
-US Letter/Legal/Tabloid, ANSI C–E, ARCH A–E plus E1, and ISO A4–A0; dimensions
-follow [HP's paper-size reference](https://support.hp.com/us-en/document/bpp01676).
-ARCH E's 48-inch side is now accepted by recipe validation.
+**Paper**, **Orientation**, and **Margins** are independent controls. Map Studio
+uses the [shared HP 7585B paper list](../docs/printing-workflows.md#hp-7585b-paper-and-loading)
+for Letter, Tabloid, ANSI C–E and ARCH C–E.
 
 New documents use HP7585 margins. The UI prefers matching Plotline Studios capability
 profiles and has recorded/nominal snapshots for both orientations when offline.
-Orientation has four choices: portrait with the wide margin at top or bottom,
-and landscape with it at left or right. Switching paper or orientation preserves
+Both portrait and landscape offer two positions for the wide margin. Letter,
+ANSI C and ARCH C load with their longer edge across the platen, putting that
+margin on the left or right in portrait and at the top or bottom in landscape.
+The other sizes default to the short edge across. Switching paper or orientation preserves
 geographic center, scale, page offset, camera, and feature choices. HP7585's unequal margins follow physical paper feed
 and carriage directions: 11×17 portrait has margins left/top/right/bottom of
 14.8/39.425/11/15.425 mm, plus the existing 1 mm pen clearance. Its map viewport

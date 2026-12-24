@@ -81,11 +81,13 @@ axes: HP7585 0/90/180/270 puts its wide feed margin at the artwork's
 left/top/right/bottom. This is independent of source PDF placement rotation.
 The media's printable rectangle and any explicit calibration must already use
 that orientation. This does not depend on sheet aspect ratio: at 0/180 the sheet's
-height runs across the platen, and at 90/270 its width does. Explicit HP7585
-registration requires 11–36 inches across the platen. PDF Studio's new Letter
-preset is 11×8.5 inches with orientation 90; new source-sized defaults choose the
-loadable edge while preserving the PDF dimensions. Existing saved snapshots and
-IPP's standard portrait page sizes are not rewritten.
+height runs across the platen, and at 90/270 its width does. Explicit HP 7585B
+registration checks both [roller bands and the feed length](../../docs/printing-workflows.md#hp-7585b-paper-and-loading).
+PDF Studio's Letter preset is 11×8.5 inches with orientation 90. A portrait
+Letter PDF keeps its 8.5×11 dimensions and defaults to orientation 0. Both put
+11 inches across the platen. IPP media names use short-side-first dimensions.
+The catalog has one Studio profile per size, including the calibrated landscape
+Tabloid profile. Existing documents retain their complete saved profiles.
 
 A physical loading change keeps sheet dimensions and rotates the margins. A
 quarter-turn loading change discards the previous device calibration because its

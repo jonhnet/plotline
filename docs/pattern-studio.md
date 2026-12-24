@@ -1,5 +1,9 @@
 # Pattern Studio
 
+Choose a [sheet size](printing-workflows.md#hp-7585b-paper-and-loading) once
+and use **Orientation** to turn it. All four rotations preserve the dimension
+across the platen. Saved recipes retain their original paper and margins.
+
 ## Crossing strokes
 
 New exports use **Allow overlapping strokes** for continuous curves, attractor

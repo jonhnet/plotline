@@ -1,4 +1,5 @@
-import {bindPaperUnits,onPaperUnitChange,paperSize,readPaperField,writePaperField} from '/paper-units.js';
+import {sheetOptions} from '/paper-catalog.js';
+import {bindPaperUnits,onPaperUnitChange,readPaperField,writePaperField} from '/paper-units.js';
 import {studioNavigation,openStudio,studioURL,mapSourceURL} from '/studio-navigation.js';
 import {renderPreviewControls,renderDocumentTabs,renderDocumentLibrary,chooseDocumentName,confirmDocumentClose,renderStudioProgress,studioNotice} from '/studio.js';
 import {previewNavigation} from '/preview-navigation.js';
@@ -134,11 +135,12 @@ const RAD=Math.PI/180,R=6378137;
 const world=([lon,lat])=>[R*lon*RAD,R*Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*RAD/2))];
 const geo=([x,y])=>[((x/R/RAD+180)%360+360)%360-180,Math.max(-84,Math.min(84,(2*Math.atan(Math.exp(y/R))-Math.PI/2)/RAD))];
 function fillMedia({refreshFields=true}={}) {
-  const current=paper.paperFor(recipe.media,catalog.paper_sizes),groups=new Map();
-  $('paper-size').replaceChildren();
-  for(const p of catalog.paper_sizes){
-    if(!groups.has(p.group)){const group=document.createElement('optgroup');group.label=p.group;groups.set(p.group,group);$('paper-size').append(group);}
-    groups.get(p.group).append(new Option(p.label.split(' · ')[0]+' · '+paperSize(p.size_mm),p.id));
+  const current=paper.paperFor(recipe.media,catalog.paper_sizes);
+  $('paper-size').replaceChildren(...sheetOptions(p=>p.id));
+  for(const option of $('paper-orientation').options){
+    const name=option.value.startsWith('portrait')?'Portrait':'Landscape';
+    const side=['left','top','right','bottom'][paper.angle(option.value,current.size_mm)/90];
+    option.textContent=`${name} · wide margin ${side}`;
   }
   if(current.id==='saved-size')$('paper-size').append(new Option(current.label,current.id));
   $('paper-size').value=current.id;

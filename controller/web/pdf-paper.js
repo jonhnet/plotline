@@ -3,8 +3,10 @@
 export const sheetAngle = media => media.orientation_deg ?? (media.calibration
   ? [[1,0,0,-1],[0,1,1,0],[-1,0,0,1],[0,-1,-1,0]].findIndex(axes=>axes.every((v,i)=>Math.abs(media.calibration.sheet_to_device_units[i]-v*media.calibration.units_per_mm)<1e-6))*90
   : media.sheet_size_mm[0]>=media.sheet_size_mm[1]?0:90);
-export const platenWidth = (media,angle=sheetAngle(media)) => media.sheet_size_mm[angle%180?0:1];
-export const fitsPlaten = width => width>=279.4-1e-6 && width<=914.4+1e-6;
+export function sheetAxes(media,angle=sheetAngle(media)) {
+  const [w,h]=media.sheet_size_mm;
+  return angle%180 ? [h,w] : [w,h];
+}
 const clean = values => values.map(v=>Number(v.toFixed(6)));
 
 // The printable rectangle limits both fits. Supplying the physical sheet

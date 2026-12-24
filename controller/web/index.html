@@ -95,21 +95,7 @@
                 </select></label
               >
               <label class="field"
-                >Sheet size<select id="paper-preset">
-                  <option value="279.4,215.9">
-                    ANSI A (letter) · 8.5 × 11 in
-                  </option>
-                  <option value="431.8,279.4">ANSI B · 11 × 17 in</option>
-                  <option value="558.8,431.8">ANSI C · 17 × 22 in</option>
-                  <option value="863.6,558.8">ANSI D · 22 × 34 in</option>
-                  <option value="1117.6,863.6">ANSI E · 34 × 44 in</option>
-                  <option value="420,297">A3</option>
-                  <option value="297,210">A4</option>
-                  <option value="594,420">A2</option>
-                  <option value="841,594">A1</option>
-                  <option value="1189,841">A0</option>
-                  <option value="custom">Custom</option>
-                </select></label
+                >Sheet size<select id="paper-preset"></select></label
               >
               <button
                 id="turn-sheet"
@@ -120,6 +106,7 @@
                 Turn sheet ↻ <span id="angle">0°</span>
               </button>
             </div>
+            <p id="sheet-loading-issue" class="invalid" role="status" hidden></p>
             <details id="paper-details">
               <summary>Sheet dimensions &amp; margins</summary>
               <div class="paper-fields">

@@ -251,11 +251,14 @@ shared/**
 !shared/web/
 shared/web/**
 !shared/web/authoring-print.js
+!shared/web/hp7585b-sheets.json
 !shared/web/inksets.css
 !shared/web/inksets.js
+!shared/web/paper-catalog.js
 !shared/web/paper-units.js
 !shared/web/preview-navigation.js
 !shared/web/recipe-files.js
+!shared/web/recipe-paper.js
 !shared/web/studio-navigation.js
 !shared/web/studio.css
 !shared/web/studio.js
@@ -299,6 +302,8 @@ tools/**
 !tools/build_map.py
 !tools/check.py
 !tools/check_cartographer.cjs
+!tools/check_cartographer_airport_pens.py
+!tools/check_cartographer_airports.cjs
 !tools/check_cartographer_area_marks.cjs
 !tools/check_cartographer_area_marks.py
 !tools/check_cartographer_bridges.cjs
@@ -354,6 +359,7 @@ tools/**
 !tools/pattern_pdf.py
 !tools/pdf-events.mjs
 !tools/pdf-events.test.mjs
+!tools/pdf-paper.test.mjs
 !tools/pdf_driver.py
 !tools/pdf_inks.py
 !tools/pdf_input.py

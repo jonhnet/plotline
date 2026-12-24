@@ -7,7 +7,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPERS = ('controller/scripts/retention.py', 'controller/retention-policy.json',
-           'controller/scripts/render-page.py')
+           'controller/scripts/render-page.py', 'patterns/print-policies.json',
+           'shared/web/hp7585b-sheets.json', 'shared/web/paper-catalog.js',
+           'shared/web/recipe-paper.js')
 CHECK = 'packaging/container-check-source.py'
 
 

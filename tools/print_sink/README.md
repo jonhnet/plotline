@@ -37,16 +37,17 @@ Inkscape if needed).
 Select the document's paper dimensions and actual size. The queue cannot undo
 shrinking that an application has already baked into the received PDF.
 
-Named sizes are Letter, Legal, 11×17, ANSI C–E, Arch C–E and ISO A4–A0, plus
-custom widths/heights from **1 mm through 200 inches**. This is an intake range,
-not a promise that the plotter can physically accommodate every size. A very small
-page may need larger target paper selected in PDF studio. Named sizes advertise
-asymmetric margins from the same Rust paper catalog used by PDF defaults and
-physical registration. Letter uses 15 mm left/right/bottom and 39 mm top. The
-11×17 landscape profile uses the existing measured/calibrated rectangle; other
-formats use clearly labeled nominal margins. Final Plot still queries the loaded
-plotter window. Custom PPD hardware margins remain zero so application-defined
-pages arrive intact; the studio applies the physical target profile explicitly.
+IPP advertises the [eight Studio sizes](../../docs/printing-workflows.md#hp-7585b-paper-and-loading)
+with PWG names and short-side-first dimensions. Tabloid uses
+`na_ledger_11x17in`. Portrait Letter loads with 11 inches across the platen,
+so the advertised left margin is 39 mm and the other three margins are 15 mm.
+The same Rust catalog supplies PDF defaults and physical registration.
+Plot checks the loaded plotter window again.
+
+Custom widths and heights from **1 mm through 200 inches** remain available
+for intake. Custom PPD hardware margins stay zero so application-defined pages
+arrive intact. Select suitable target paper in PDF Studio for a page outside
+the plotter's loading limits.
 
 Type/source/tray are fixed, so some desktop dialogs display “Not Available” for
 those controls. Page size and custom dimensions are the relevant controls.

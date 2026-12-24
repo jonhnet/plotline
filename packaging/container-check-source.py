@@ -9,6 +9,9 @@ REQUIRED_RUNTIME_FILES = {
     'controller/retention-policy.json',
     'controller/scripts/render-page.py',
     'patterns/print-policies.json',
+    'shared/web/hp7585b-sheets.json',
+    'shared/web/paper-catalog.js',
+    'shared/web/recipe-paper.js',
 }
 
 root = Path(__file__).resolve().parents[1]

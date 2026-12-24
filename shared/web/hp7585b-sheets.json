@@ -1,0 +1,14 @@
+{
+  "platen_ranges_mm": [[266.7, 298.45], [546.1, 927.1]],
+  "feed_range_mm": [203.2, 1231.9],
+  "sheets": [
+    {"id":"letter",  "group":"US / ANSI",    "label":"Letter",  "size_mm":[215.9,279.4],  "pwg":"na_letter_8.5x11in"},
+    {"id":"tabloid", "group":"US / ANSI",    "label":"Tabloid", "size_mm":[279.4,431.8],  "pwg":"na_ledger_11x17in"},
+    {"id":"ansi-c",  "group":"US / ANSI",    "label":"ANSI C",  "size_mm":[431.8,558.8],  "pwg":"na_c_17x22in"},
+    {"id":"ansi-d",  "group":"US / ANSI",    "label":"ANSI D",  "size_mm":[558.8,863.6],  "pwg":"na_d_22x34in"},
+    {"id":"ansi-e",  "group":"US / ANSI",    "label":"ANSI E",  "size_mm":[863.6,1117.6], "pwg":"na_e_34x44in"},
+    {"id":"arch-c",  "group":"Architectural","label":"ARCH C",  "size_mm":[457.2,609.6],  "pwg":"na_arch-c_18x24in"},
+    {"id":"arch-d",  "group":"Architectural","label":"ARCH D",  "size_mm":[609.6,914.4],  "pwg":"na_arch-d_24x36in"},
+    {"id":"arch-e",  "group":"Architectural","label":"ARCH E",  "size_mm":[914.4,1219.2], "pwg":"na_arch-e_36x48in"}
+  ]
+}

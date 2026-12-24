@@ -192,10 +192,10 @@ entries. Recipes retain the full fitted values across display-unit changes.
 
 **Turn sheet ↻** turns the sheet and its margins while preserving artwork
 rotation, scale and offsets. **Paper loading** independently chooses the edge
-across the platen and identifies the wide-margin edge. Loadings narrower than
-11 inches or wider than 36 inches are disabled; Letter defaults to 11×8.5 inches
-with its 11-inch edge across. End-for-end choices also allow the wide margin on
-the opposite side.
+across the platen and identifies the wide-margin edge. The
+[eight sheet sizes and their supported loadings](../docs/printing-workflows.md#hp-7585b-paper-and-loading)
+are shared by all five Studios. Letter and Tabloid both load with 11 inches
+across the platen. End-for-end choices put the wide margin on the opposite side.
 Paper changes invalidate the pen preview and participate in Save, Undo and Revert.
 Existing recipes keep their paper snapshots; unsupported old loading choices get
 a message before preparing a new plot. A different feed/platen arrangement uses
@@ -226,8 +226,8 @@ servers always use that profile. **Plot** checks the loaded limits again,
 including the final pen footprints.
 
 `node controller/scripts/pdf-paper-smoke.mjs` checks both fits, fixed-scale
-centering, four HPGL registration directions, output clipping, Letter/E platen
-constraints, recipe persistence and narrow layouts in isolated state.
+centering, four HPGL registration directions, output clipping, roller limits
+on all eight sizes, recipe persistence and narrow layouts in isolated state.
 `node controller/scripts/pdf-loaded-paper-smoke.mjs` checks both fits against
 asymmetric windows, unavailable and late replies, and the full Plot flow on
 a fake transport. Set `PLOTLINE_BROWSER=firefox` to check Firefox. No physical
@@ -667,15 +667,13 @@ shows the corresponding artwork rotation: +X toward you/down the screen, +Y
 to your right. The wide margin remains at the machine's back; a half-turn puts
 it at the bottom of the finished drawing instead of the top.
 
-**Swap feed edge**, under **Sheet dimensions, margins & plot statistics**,
-separately changes which paper dimension runs along the feed. Presets recognize
-both feed orientations and retain their size name in all four rotations,
-including when reopening a saved layout; only nonstandard dimensions show Custom.
-ANSI C (17×22 in), D (22×34 in) and E (34×44 in) are included; these are
-[engineering sizes](https://support.hp.com/my-en/document/bpp01676), not ARCH
-sizes. Rotation is
-always evaluated from the immutable original upload; repeated exports are
-byte-identical at the same settings, and four quarter-turns restore the starting orientation.
+**Swap feed edge**, under **Sheet dimensions & margins**, changes which paper
+dimension runs along the feed when the other edge fits the rollers. ANSI D and
+ARCH D allow either edge. Presets retain their size name in all four rotations
+and when reopening a saved layout. **Custom** supports other dimensions and
+reports incompatible loadings. Rotation always uses the immutable original
+upload. Repeated exports are byte-identical at the same settings, and four
+quarter-turns restore the starting orientation.
 The carriage schematic, operator label and artwork-top arrow explain the resulting
 orientation. Both view buttons are directly above the preview. Plot statistics
 are collapsed inside **Sheet dimensions, margins & plot statistics**. Changing
@@ -1111,7 +1109,7 @@ width changes, metadata round-trips, physical-slot VS/FS, many-to-one assignment
 editable eight-slot inventory, best color/width matching, read-only document
 requests, removal of the inventory-overwrite shortcut, shared persistence,
 stale-edit/export rejection,
-C/D/E presets, collapsed statistics, exact original bytes, persisted
+all eight presets, permitted feed swaps, collapsed statistics, exact original bytes, persisted
 layouts, fit/conflict rejection, saved limits, cross-origin protection, zoom/pan
 and phone layout. A deterministic two-million-point job exercises rendering,
 rapid wheel input and switching jobs while a worker is still loading. If

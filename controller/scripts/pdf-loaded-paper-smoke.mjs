@@ -71,8 +71,14 @@ try {
     return s.documents.find(e=>e.key===s.active).recipe.pages[0];
   });
   const caps=await api('/api/v1/capabilities');
-  const target=caps.media_profiles.findIndex(m=>m.sheet_size_mm[0]===279.4&&m.sheet_size_mm[1]===431.8);
+  assert.equal(await field('media').inputValue(),'source','A custom PDF starts on its own sheet');
+  assert.equal(await field('media').locator('option').count(),9,'Source and eight standard sheets');
+  await field('turn-sheet').click();
+  assert.equal(await field('media').inputValue(),'intent','A turned custom sheet stays distinct');
+  const target=caps.media_profiles.findIndex(m=>m.id==='hp7585-tabloid-landscape');
   await field('media').selectOption(String(target));
+  assert.equal(await field('media').locator('option').count(),9,'Changing paper drops the one-off row');
+  await field('turn-sheet').click();
   await field('stroke-mode').selectOption('pen');
   const initial=await selection(),[w,h]=initial.source_size_mm;
   assert.equal(initial.target_media.orientation_deg,90);

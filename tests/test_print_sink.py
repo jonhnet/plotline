@@ -89,11 +89,16 @@ ATTR uri printer-uri $uri
         self.assertIn('document-format-supported (1setOf mimeMediaType) = application/octet-stream,application/pdf', result.stdout)
         self.assertIn('x-dimension=100-508000 y-dimension=100-508000', result.stdout)
         self.assertIn('printer-more-info (uri) = http://127.0.0.1:9191/', result.stdout)
-        self.assertIn('media-top-margin=3900', result.stdout)
-        self.assertIn('media-left-margin=1500', result.stdout)
+        # Portrait Letter has its long edge across the platen and 39 mm on the left.
+        default = next(line for line in result.stdout.splitlines() if 'media-col-default (' in line)
+        self.assertIn('media-top-margin=1500', default)
+        self.assertIn('media-left-margin=3900', default)
+        sizes = next(line for line in result.stdout.splitlines() if 'media-supported (' in line)
+        self.assertEqual(sizes.split(' = ')[1].split(','), [
+            'na_letter_8.5x11in', 'na_ledger_11x17in', 'na_c_17x22in', 'na_d_22x34in',
+            'na_e_34x44in', 'na_arch-c_18x24in', 'na_arch-d_24x36in', 'na_arch-e_36x48in',
+            'custom_min_1x1mm', 'custom_max_200x200in'])
         self.assertIn('print-scaling-default (keyword) = none', result.stdout)
-        self.assertIn('na_arch-e_36x48in', result.stdout)
-        self.assertIn('na_ledger_11x17in', result.stdout)
         ppd = self.ppd.read_text()
         self.assertRegex(ppd, r'\*ParamCustomPageSize Width: 1 points 2\.83[0-9]+ 14400')
         self.assertRegex(ppd, r'\*ParamCustomPageSize Height: 2 points 2\.83[0-9]+ 14400')
