@@ -4,6 +4,7 @@ import copy
 import io
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -106,11 +107,66 @@ class ImageInputTests(unittest.TestCase):
         self.assertEqual(actual.size,(20,30))
         np.testing.assert_array_equal(np.asarray(actual),np.asarray(expected))
 
-    def test_unsupported_and_animated_images_fail_without_creating_pdf(self):
-        src=self.root/'source.gif';pdf=self.root/'source.pdf'
-        Image.new('RGB',(4,4),'white').save(src)
-        with self.assertRaisesRegex(ValueError,'PDF, JPEG or PNG'):image_pdf(src,pdf)
-        src=self.root/'animated.png'
-        Image.new('RGB',(4,4),'white').save(src,save_all=True,append_images=[Image.new('RGB',(4,4),'black')])
-        with self.assertRaisesRegex(ValueError,'single frame'):image_pdf(src,pdf)
+    def test_static_rasters_preserve_decoded_pixels_and_original_bytes(self):
+        for fmt in ('WEBP', 'TIFF', 'GIF', 'BMP', 'AVIF'):
+            with self.subTest(fmt=fmt):
+                src = self.root/'download.jpg'  # Deliberately misleading extension.
+                pdf = self.root/'source.pdf'
+                source = Image.new('RGBA', (48, 32), (10, 90, 120, 255))
+                source.paste((90, 20, 40, 0), (20, 10, 48, 32))
+                if fmt == 'BMP':
+                    source = source.convert('RGB')
+                source.save(src, format=fmt)
+                before = src.read_bytes()
+                with Image.open(src) as original:
+                    expected = Image.alpha_composite(
+                        Image.new('RGBA', original.size, 'white'), original.convert('RGBA')
+                    ).convert('RGB')
+                meta = image_pdf(src, pdf)
+                actual, _ = self.embedded(pdf)
+                self.assertEqual(meta['pixels'], [48, 32])
+                self.assertEqual(meta['transparency_on_white'], fmt != 'BMP')
+                np.testing.assert_array_equal(np.asarray(actual), np.asarray(expected))
+                self.assertEqual(src.read_bytes(), before)
+
+    def test_oriented_tiff_uses_scanner_density_and_turns_once(self):
+        src = self.root/'scan.tif'
+        pdf = self.root/'source.pdf'
+        image = Image.new('RGB', (60, 40), 'white')
+        image.paste('red', (2, 3, 19, 15))
+        image.save(src, dpi=(150, 300), tiffinfo={274: 6})
+        meta = image_pdf(src, pdf)
+        actual, _ = self.embedded(pdf)
+        self.assertEqual(meta['resolution_ppi'], [300, 150])
+        self.assertEqual(meta['pixels'], [40, 60])
+        np.testing.assert_array_equal(np.asarray(actual), np.asarray(image.rotate(-90, expand=True)))
+
+    def test_image_limit_is_checked_before_decoding_pixels(self):
+        src = self.root/'large.bmp'
+        pdf = self.root/'source.pdf'
+        Image.new('RGB', (2, 2)).save(src)
+        # Advertise a large grid without allocating it or supplying the pixels.
+        header = bytearray(src.read_bytes())
+        struct.pack_into('<ii', header, 18, 8000, 5001)
+        src.write_bytes(header)
+        with self.assertRaisesRegex(ValueError, '40 megapixel'):
+            image_pdf(src, pdf)
+        self.assertEqual(src.read_bytes(), header)
         self.assertFalse(pdf.exists())
+
+    def test_unsupported_and_multiframe_images_fail_without_creating_pdf(self):
+        src = self.root/'source.ppm'
+        pdf = self.root/'source.pdf'
+        white = Image.new('RGB', (24, 16), 'white')
+        white.save(src)
+        with self.assertRaisesRegex(ValueError, 'image'):
+            image_pdf(src, pdf)
+        for fmt in ('PNG', 'WEBP', 'GIF', 'TIFF', 'AVIF'):
+            with self.subTest(fmt=fmt):
+                white.save(src, format=fmt, save_all=True,
+                           append_images=[Image.new('RGB', white.size, 'black')])
+                before = src.read_bytes()
+                with self.assertRaisesRegex(ValueError, 'single page' if fmt == 'TIFF' else 'single frame'):
+                    image_pdf(src, pdf)
+                self.assertFalse(pdf.exists())
+                self.assertEqual(src.read_bytes(), before)

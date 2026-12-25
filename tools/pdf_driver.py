@@ -246,8 +246,15 @@ for _name in native.CALLBACKS:
 
 def inspect(pdf, directory):
     from pdf_preview import save_previews
-    with pymupdf.open(pdf) as doc:
-        if not doc.is_pdf or doc.needs_pass:
+    unreadable = 'Unable to read this document. Choose a PDF, a self-contained SVG or a supported still image.'
+    try:
+        document = pymupdf.open(pdf)
+    except pymupdf.FileDataError as error:
+        raise ValueError(unreadable) from error
+    with document as doc:
+        if not doc.is_pdf:
+            raise ValueError(unreadable)
+        if doc.needs_pass:
             raise ValueError('Expected an unencrypted PDF')
         if len(doc) > 200:
             raise ValueError('Review currently supports up to 200 pages; original retained')
@@ -507,16 +514,19 @@ def main():
     parser.add_argument('--artifacts',choices=['preview','full'],default='preview',help='Preview files or complete diagnostic/replay bundle; verification is always enabled')
     parser.add_argument('--converter',type=Path,default=ROOT/'target/release/plotline')
     args=parser.parse_args(); args.directory.mkdir(exist_ok=True,parents=True)
-    if args.command in ('import-image','import-svg'):
+    if args.command in ('inspect','import-image','import-svg'):
         (args.directory/'failure.json').unlink(missing_ok=True)
         try:
-            from pdf_input import image_pdf
+            if args.command == 'inspect':
+                inspect(args.pdf,args.directory)
+                return
             pdf=args.directory/'source.pdf'
             if args.command=='import-svg':
                 from svg_input import svg_pdf
                 metadata=svg_pdf(args.pdf,pdf)
                 key='svg_input'
             else:
+                from pdf_input import image_pdf
                 metadata=image_pdf(args.pdf,pdf)
                 key='image_input'
             result=inspect(pdf,args.directory)
@@ -525,8 +535,6 @@ def main():
         except ValueError as error:
             write_json(args.directory/'failure.json',dict(status='invalid_request',error=str(error)))
             raise
-    elif args.command=='inspect':
-        inspect(args.pdf,args.directory)
     elif args.command=='styles':
         with pymupdf.open(args.pdf) as doc:
             result=[dict(page_index=i,source_styles=census(page)) for i,page in enumerate(doc)]

@@ -107,7 +107,8 @@ PLOTLINE_MAP_PUBLIC_URL=http://localhost:9191/map \
   --studios http://127.0.0.1:9191 --studios-public http://localhost:9191
 ```
 
-Open **http://localhost:9191/**. Start in Pattern or Maze Studio, or upload a PDF.
+Open **http://localhost:9191/**. Start in Pattern or Maze Studio, or drop a PDF,
+SVG or [still image](pdf-raster.md) into PDF Studio.
 Define some pen colors and diameters in HPGL Studio's carousel to try conversion.
 No hardware connection is configured by these commands. Preparing a plot never
 starts the physical plotter.

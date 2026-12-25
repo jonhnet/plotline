@@ -1,25 +1,29 @@
 # Raster images in PDF Studio
 
-**Add document** accepts PDF, SVG, JPEG and PNG. SVG imports preserve vector
-text/strokes and embedded image pixels through Inkscape's PDF export; see the
-[SVG intake contract](../controller/README.md#setup-and-checks). JPEG and PNG
-can also be uploaded directly. The original upload remains
-downloadable byte for byte. A one-image PDF supplies the existing page-placement
-boundary without resizing the image: ordinary JPEGs retain their compressed
-stream; opaque PNGs retain their pixel grid. EXIF rotation/reflection is applied,
-and transparent PNG pixels are composited onto white paper at native resolution.
-Embedded density sets the initial physical size; missing/invalid density uses
-300 pixels/inch. The source-size note shows pixels, density and physical size.
+Drop one file onto PDF Studio or click **+** to add a PDF, SVG or still image.
+Supported image formats are **JPEG** (`.jpg` or `.jpeg`), **PNG, WebP, TIFF,
+GIF, BMP and AVIF**. If the chooser hides a file, check **Show all files in the
+picker** before choosing it. Click **Add for review** to upload. The same
+picker and drop area work in **Replace source…**.
+
+**Downloads → Original image** returns the exact uploaded bytes. PDF Studio
+places the image on a single PDF page at native resolution. Ordinary JPEGs
+keep their compressed stream. The importer applies EXIF orientation and
+composites transparent pixels onto white paper. Embedded density sets the
+initial physical size, with 300 pixels/inch used for missing or invalid values.
+The source-size note shows pixels, density and physical size.
 Choose the target sheet and **Fit to paper** for the largest printable image
 centered on the sheet. **Fit to printable area** centers in the drawing window
 and can use more space. For a small image at its original size, leave the
 scale at 1× and choose **Center on paper**.
 
 New standalone images start with **Draw with pens**, the available pen palette,
-100% fullness, and black recovery off. Those are editable defaults; existing PDFs
-and saved recipes keep their choices. Image uploads accept one static JPEG/PNG,
-up to the existing 64 MiB upload limit and 40 megapixels decoded; animated PNG
-is rejected explicitly. Print-intent sidecars remain PDF-only.
+100% fullness, and black recovery off. Existing PDFs and saved recipes keep
+their choices. Image uploads are limited to 64 MiB and 40 megapixels decoded.
+For animation, export one frame. For a multipage TIFF, export one page or
+upload a multipage PDF to use the page chooser. Print-intent sidecars remain
+PDF-only. SVG imports preserve vector text, strokes and embedded JPEG or PNG
+pixels through [Inkscape's PDF export](../controller/README.md#setup-and-checks).
 
 Source previews use a 1600-pixel long edge; positioned source comparisons use
 2200 pixels. Neither is capped by a fixed PDF DPI: a small page containing a

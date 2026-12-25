@@ -4,7 +4,7 @@
 <body class="studio" data-studio="pdf">
 <header class="masthead">
  <a href="/" class="brand">PDF Studio <small>Plotline</small></a>
- <nav class="document-bar" aria-label="PDF documents"><div id="document-tabs" role="tablist" aria-label="Open documents"></div><button id="new-document" aria-label="Add document" title="Add document">+</button></nav>
+ <nav class="document-bar" aria-label="PDF documents"><div id="document-tabs" role="tablist" aria-label="Open documents"></div><button id="new-document" aria-label="Add document" title="Add a PDF, SVG or image">+</button></nav>
  <span id="saved-state" class="sr-only" role="status"></span>
  <div class="header-actions"><button id="open-library">Open…</button><button id="revert" disabled title="Restore the last saved recipe">Revert</button><button id="save" class="primary" disabled>Save</button><button id="save-copy" disabled>Save As…</button></div>
 </header>
@@ -14,13 +14,13 @@
                   <fieldset>
                     <legend>Page & paper</legend>
 
-                    <div class="sheet-choice"><label>Received PDF page<select id="page"></select></label><button id="page-thumbnails" type="button" aria-haspopup="dialog" aria-controls="page-picker" hidden>Thumbnails…</button></div>
+                    <div id="page-choice" class="sheet-choice"><label><span id="page-label">Received PDF page</span><select id="page"></select></label><button id="page-thumbnails" type="button" aria-haspopup="dialog" aria-controls="page-picker" hidden>Thumbnails…</button></div>
                     <div class="sheet-choice"><label>Target sheet<select id="media"></select></label><button id="turn-sheet" type="button" title="Turn the sheet and its margins 90°, keeping artwork placement unchanged">Turn sheet ↻</button></div>
                     <label>Paper loading · width across platen<select id="sheet-loading"></select></label>
                     <p id="sheet-loading-issue" role="status" hidden></p>
                     <div class="pair">
                       <label
-                        >PDF scale ×<input
+                        ><span id="scale-label">PDF scale ×</span><input
                           id="scale"
                           type="number"
                           min="0.001"
@@ -66,7 +66,7 @@
                     <p id="placement-status" role="status" class="small" hidden></p>
                     <p id="paper-summary" class="small"></p>
                     <p id="source-size-note" class="small quiet">
-                      Scale 1 uses the received PDF’s physical size.
+                      Scale 1× preserves the original physical size.
                     </p>
                     <p id="capture-note" class="small capture-note" hidden></p>
                   </fieldset>
@@ -188,7 +188,11 @@
  </div></form></aside>
  <section class="workspace" aria-label="PDF preview">
   <div class="preview-area">
-   <div id="empty"><h1>PDF Studio</h1><p>Open a PDF to choose its pen recipe.</p><button id="empty-open">Open…</button></div>
+   <div id="empty">
+    <h1>PDF Studio</h1>
+    <p>Drop a PDF, SVG or image here to choose how to draw it with pens.</p>
+    <div><button id="empty-add" class="primary">Add document…</button> <button id="empty-open">Open…</button></div>
+   </div>
    <div class="canvas" id="review" tabindex="0" aria-label="PDF preview. Drag to pan; scroll or pinch to zoom." hidden>
     <a id="preview-link" target="_blank" rel="noopener" hidden><img id="preview" alt="PDF page preview" decoding="async"><div id="loss-overlay" aria-hidden="true" hidden></div></a>
     <div id="preview-loading" role="status" hidden><span id="preview-message"></span><button id="preview-retry" type="button" hidden>Retry</button></div>
@@ -205,7 +209,7 @@
    <div id="preview-tools"><select id="view" aria-label="Preview view"><option value="pen">Pen footprints</option><option value="logical">Logical paint</option><option value="source">Original PDF</option></select><label class="loss-control"><input id="show-loss" type="checkbox" disabled>Lost details</label></div>
    <div id="notice" role="status" aria-live="polite"></div>
   </div>
-  <section id="work-status" aria-label="Progress"><progress id="work-progress" aria-label="Estimated progress" max="100" value="0"></progress><div class="progress-line"><span id="work-detail" role="status" aria-live="polite">Open a PDF to begin</span><button id="review-paper" type="button" hidden>Review paper</button><button id="review-pens" type="button" hidden>Choose pens…</button><time id="progress-time"></time></div></section>
+  <section id="work-status" aria-label="Progress"><progress id="work-progress" aria-label="Estimated progress" max="100" value="0"></progress><div class="progress-line"><span id="work-detail" role="status" aria-live="polite">Open a document to begin</span><button id="review-paper" type="button" hidden>Review paper</button><button id="review-pens" type="button" hidden>Choose pens…</button><time id="progress-time"></time></div></section>
   <div class="export-bar">
    <div class="utility-actions">
     <details id="export-tools" class="tray"><summary aria-label="Downloads" title="Downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></summary>
@@ -246,8 +250,23 @@
  <p id="page-document" class="quiet"></p>
  <div id="page-grid" class="library-grid"></div>
 </dialog>
-<dialog id="library"><div class="dialog-heading"><h2>Open document</h2><button id="close-library" aria-label="Close document library">×</button></div><label class="library-search">Find a document<input id="document-search" type="search" placeholder="Search documents and saved recipes" autocomplete="off"></label><div id="documents" class="library-grid"></div><div class="library-actions"><button id="add-pdf">Add document…</button></div></dialog>
-<dialog id="upload-dialog"><form id="upload"><div class="dialog-heading"><h2 id="upload-heading">Add document</h2><button id="cancel-upload" type="button" aria-label="Close document upload">×</button></div><p id="replacement-hint" hidden></p><label>PDF, SVG, JPEG or PNG<input id="pdf-file" type="file" accept="application/pdf,image/svg+xml,image/jpeg,image/png,.pdf,.svg,.jpg,.jpeg,.png" required></label><p class="small quiet">SVG: embed linked images. Text uses server fonts; convert laptop-only fonts to paths in Inkscape, or export PDF with embedded fonts.</p><label id="intent-upload">Print intent · optional, for PDF<input id="intent-file" type="file" accept="application/json,.json"></label><button class="primary" id="upload-submit">Add for review</button></form></dialog>
-<dialog id="save-dialog"><form id="save-form"><div class="dialog-heading"><h2 id="save-heading">Save document</h2></div><label class="field">Name<input id="save-name" maxlength="160" required autocomplete="off"></label><p>Save the pen recipe associated with this PDF.</p><div class="dialog-actions"><button type="button" id="cancel-save">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
+<dialog id="library"><div class="dialog-heading"><h2>Open document</h2><button id="close-library" aria-label="Close document library">×</button></div><label class="library-search">Find a document<input id="document-search" type="search" placeholder="Search documents and saved recipes" autocomplete="off"></label><div id="documents" class="library-grid"></div><div class="library-actions"><button id="add-pdf">Add PDF, SVG or image…</button></div></dialog>
+<dialog id="upload-dialog" aria-labelledby="upload-heading">
+ <form id="upload">
+  <div class="dialog-heading"><h2 id="upload-heading">Add document</h2><button id="cancel-upload" type="button" aria-label="Close document upload">×</button></div>
+  <p id="replacement-hint" hidden></p>
+  <div class="upload-file">
+   <label for="pdf-file">Choose or drop a PDF, SVG or image</label>
+   <p id="image-formats" class="small quiet">Still images · JPG, JPEG, PNG, WebP, TIFF, GIF, BMP or AVIF</p>
+   <input id="pdf-file" type="file" aria-describedby="image-formats" accept="application/pdf,image/svg+xml,image/jpeg,image/png,image/webp,image/tiff,image/gif,image/bmp,image/avif,.pdf,.svg,.jpg,.jpeg,.jfif,.jpe,.png,.webp,.tif,.tiff,.gif,.bmp,.avif" required>
+   <label class="all-files"><input type="checkbox" id="show-all-files"> Show all files in the picker</label>
+  </div>
+  <p class="small quiet" id="svg-hint" hidden>Embed linked images in your SVG. Text uses server fonts. Convert laptop-only fonts to paths in Inkscape or export a PDF with embedded fonts.</p>
+  <details id="intent-upload"><summary>Attach print intent (PDF only)</summary><label>Print intent JSON<input id="intent-file" type="file" accept="application/json,.json"></label></details>
+  <p id="upload-error" role="alert" hidden></p>
+  <div class="dialog-actions"><button class="primary" id="upload-submit">Add for review</button></div>
+ </form>
+</dialog>
+<dialog id="save-dialog"><form id="save-form"><div class="dialog-heading"><h2 id="save-heading">Save document</h2></div><label class="field">Name<input id="save-name" maxlength="160" required autocomplete="off"></label><p>Save this document’s pen recipe.</p><div class="dialog-actions"><button type="button" id="cancel-save">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
 <dialog id="close-document-dialog"><form method="dialog"><h2>Save changes?</h2><p id="close-document-message"></p><div class="dialog-actions"><button value="cancel">Cancel</button><button value="discard">Don’t save</button><button value="save" class="primary">Save</button></div></form></dialog>
 </body></html>

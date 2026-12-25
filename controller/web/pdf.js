@@ -61,6 +61,9 @@ async function api(url, options = {}) {
 function sourcePage() {
   return doc?.inspection?.pages.find((p) => p.page_index === number("page"));
 }
+function sourceLabel() {
+  return doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF';
+}
 const sizeText=paperSize;
 // As with the paper fields, keep the exact fitted value in the recipe until
 // the user actually edits it. A long decimal should not hide in a narrow input.
@@ -75,6 +78,10 @@ function showOffsets(offsets = paperOffsetsMm) {
 }
 function paperLabels(value=$('media').value) {
   if (!doc?.inspection) return;
+  const kind=doc.inspection.image_input?'Image':doc.inspection.svg_input?'SVG':'PDF';
+  $('page-choice').hidden=kind==='Image';
+  $('page-label').textContent=`Received ${kind} page`;
+  $('scale-label').textContent=`${kind} scale ×`;
   for (const option of $("page").options) {
     const p = doc.inspection.pages.find(
       (p) => p.page_index === Number(option.value),
@@ -82,7 +89,8 @@ function paperLabels(value=$('media').value) {
     option.textContent = `${p.page_index + 1} · ${sizeText(p.source_size_mm)}`;
   }
   const select=$('media');
-  select.replaceChildren(new Option('Same as PDF page','source'),...profileOptions(caps.media_profiles,(_,i)=>i));
+  const sourceSize=kind==='Image'?'Same as image size':`Same as ${kind} page`;
+  select.replaceChildren(new Option(sourceSize,'source'),...profileOptions(caps.media_profiles,(_,i)=>i));
   if(mediaSnapshot){
     const index=caps.media_profiles.findIndex(p=>sameSheet(p.sheet_size_mm,mediaSnapshot.sheet_size_mm));
     if(index>=0)value=String(index);
@@ -776,9 +784,8 @@ function activateEntry(entry){
   stylePages=entry.stylePages||doc.inspection?.pages||[];
   $('page').replaceChildren(...(doc.inspection?.pages||[]).map(p=>new Option(String(p.page_index+1),p.page_index)));
   $('original').href=`/api/v1/documents/${doc.id}/${doc.original_format?'original':'source.pdf'}`;
-  const sourceLabel=doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF';
-  $('original').textContent=doc.original_format==='svg'?'Original SVG ↓':`${sourceLabel} ↓`;
-  $('view').querySelector('option[value="source"]').textContent=sourceLabel;
+  $('original').textContent=doc.original_format==='svg'?'Original SVG ↓':`${sourceLabel()} ↓`;
+  $('view').querySelector('option[value="source"]').textContent=sourceLabel();
   $('document-detail').textContent=`${doc.name} · ${doc.inspection?.pages.length||'?'} pages · ${(doc.bytes/1024).toFixed(1)} KB`;
   $('view').value=entry.view||'pen';
   applyRecipe();renderProgress();document.querySelector('.controls').scrollTop=entry.scroll||0;
@@ -855,6 +862,11 @@ async function openNavigation(url){
     renderInks();dirty();notice('Pen substitutions applied to conversion settings. Preview pen strokes to rebuild the paths.');
   }
   if(query.has('page'))selectPage(Number(query.get('page')));
+  if(query.get('add')==='1'){
+    // Reusing this tab must preserve a pending file choice or confirmation.
+    if(!document.querySelector('dialog[open]:not(#library)'))showUpload();
+    if(new URL(location.href).searchParams.has('add'))syncAddress();
+  }
   documentState();remember();
 }
 async function closeDocument(entry){
@@ -889,24 +901,82 @@ function undoRecipe(redo=false){if(!activeEntry)return;captureRecipe();const val
 function revertRecipe(){if(!activeEntry?.saved)return;captureRecipe();activeEntry.history.record(activeEntry.saved.intent);restoreRecipe(activeEntry.saved.intent);}
 async function library(){
   const response=await api('/api/v1/documents?summary=true');
-  libraryItems=response.documents.flatMap(item=>item.recipes?.length?item.recipes.map(recipe=>({...recipe,key:recipe.id,title:recipe.name,detail:item.name,documentId:item.id,recipeId:recipe.id})): [{key:item.id,title:item.name,documentId:item.id,detail:item.status==='ready'?'PDF · recipe not saved':item.status,thumbnail_url:item.status==='ready'?`/api/v1/documents/${item.id}/pages/0`:null}]);
+  libraryItems=response.documents.flatMap(item=>{
+    if(item.recipes?.length)return item.recipes.map(recipe=>({
+      ...recipe,key:recipe.id,title:recipe.name,detail:item.name,documentId:item.id,recipeId:recipe.id
+    }));
+    const format=(item.original_format||'pdf').toUpperCase();
+    return [{
+      key:item.id,title:item.name,documentId:item.id,
+      detail:item.status==='ready'?`${format} · recipe not saved`:item.status,
+      thumbnail_url:item.status==='ready'?`/api/v1/documents/${item.id}/pages/0`:null
+    }];
+  });
   renderLibrary();
 }
-function renderLibrary(){renderDocumentLibrary($('documents'),{items:libraryItems,query:$('document-search').value,isOpen:item=>workspaceDocs.some(e=>e.source.id===item.documentId&&(!item.recipeId||e.saved?.id===item.recipeId)),open:item=>openDocument(item.documentId,null,item.recipeId),empty:'Add a PDF to begin.',safe:safely});}
+function renderLibrary(){renderDocumentLibrary($('documents'),{items:libraryItems,query:$('document-search').value,isOpen:item=>workspaceDocs.some(e=>e.source.id===item.documentId&&(!item.recipeId||e.saved?.id===item.recipeId)),open:item=>openDocument(item.documentId,null,item.recipeId),empty:'Add a PDF, SVG or image to begin.',safe:safely});}
 async function openLibrary(){await library();$('library').showModal();$('document-search').focus();}
 $('open-library').onclick=safely(openLibrary);$('empty-open').onclick=safely(openLibrary);$('close-library').onclick=()=>$('library').close();$('document-search').oninput=renderLibrary;
 let uploadReplacement=null;
+const documentFilter=$('pdf-file').accept;
+function uploadError(message=''){
+  $('upload-error').textContent=message;
+  $('upload-error').hidden=!message;
+}
+function uploadFileChanged(){
+  const file=$('pdf-file').files[0];
+  const pdf=!file||file.type==='application/pdf'||/\.pdf$/i.test(file.name);
+  $('svg-hint').hidden=!(file && (file.type==='image/svg+xml'||/\.svg$/i.test(file.name)));
+  $('intent-upload').hidden=!!uploadReplacement||!pdf;
+  if($('intent-upload').hidden){
+    $('intent-upload').open=false;
+    $('intent-file').value='';
+  }
+  uploadError();
+}
+$('pdf-file').onchange=uploadFileChanged;
+$('show-all-files').onchange=()=>{
+  if($('show-all-files').checked)$('pdf-file').removeAttribute('accept');
+  else $('pdf-file').accept=documentFilter;
+};
 function showUpload(replace=false){
   stashEntry();
   uploadReplacement=replace?{intent:clone(activeEntry.recipe),sources:clone(entrySources(activeEntry))}:null;
   $('upload').reset();$('upload-heading').textContent=replace?'Replace source':'Add document';
+  $('pdf-file').accept=documentFilter;
+  $('intent-upload').open=false;
+  uploadFileChanged();
   $('replacement-hint').hidden=!replace;
   $('replacement-hint').textContent=replace?`Use the current settings from “${documentName(activeEntry)}” in a new tab.`:'';
-  $('intent-upload').hidden=replace;$('upload-submit').textContent=replace?'Open with these settings':'Add for review';
+  $('upload-submit').textContent=replace?'Open with these settings':'Add for review';
   $('library').close();$('upload-dialog').showModal();
 }
-$('new-document').onclick=$('add-pdf').onclick=()=>showUpload();
+$('new-document').onclick=$('empty-add').onclick=$('add-pdf').onclick=()=>showUpload();
 $('replace-source').onclick=()=>showUpload(true);$('cancel-upload').onclick=()=>$('upload-dialog').close();
+// Stage dropped artwork for review just like a file picked from disk. Keep
+// the native drop target for an optional JSON sidecar inside the dialog.
+function dropDocument(event){
+  const transfer=event.dataTransfer;
+  if(!transfer?.types.includes('Files')||event.target===$('intent-file'))return;
+  event.preventDefault();
+  if($('upload-submit').disabled||document.querySelector('dialog[open]:not(#upload-dialog):not(#library)')){
+    transfer.dropEffect='none';
+    return;
+  }
+  if(event.type==='dragover'){transfer.dropEffect='copy';return;}
+  if(!$('upload-dialog').open)showUpload();
+  if(transfer.files.length!==1){
+    $('pdf-file').value='';
+    uploadFileChanged();
+    uploadError('Drop one document at a time.');
+    return;
+  }
+  $('pdf-file').files=transfer.files;
+  uploadFileChanged();
+  $('upload-submit').focus();
+}
+document.addEventListener('dragover',dropDocument);
+document.addEventListener('drop',dropDocument);
 $('save').onclick=safely(()=>saveRecipe());$('save-copy').onclick=safely(()=>saveRecipe(true));$('revert').onclick=revertRecipe;$('undo').onclick=()=>undoRecipe();$('redo').onclick=()=>undoRecipe(true);
 setInterval(()=>{if($('library').open)library().catch(()=>{});},3000);
 window.addEventListener('beforeunload',event=>{stashEntry();if(workspaceDocs.some(documentDirty)){event.preventDefault();event.returnValue='';}});
@@ -1000,12 +1070,12 @@ function renderPreview() {
   renderLoss();
   renderProgress();
   $("caption").textContent = !doc.inspection ? '' : !ready
-    ? `${doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF'}, before pen conversion.`
+    ? `${sourceLabel()}, before pen conversion.`
     : {
         source:
-          `${doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF'} positioned on the selected sheet. Gray is outside the sheet; blue dashes mark the printable area.`,
+          `${sourceLabel()} positioned on the selected sheet. Gray is outside the sheet. Blue dashes mark the printable area.`,
         logical:
-          "Policy-normalized vector paint; raster images show their pen interpretation. Use Original PDF to compare source image colors.",
+          `Vector paint reflects your conversion settings. Images show their pen interpretation. Choose ${sourceLabel()} to compare the original colors.`,
         pen: "Decoded HPGL footprints at the selected ink diameters. Hatch gaps and width compromises are visible here.",
       }[mode];
   $("placement-note").textContent = ready
@@ -1129,7 +1199,7 @@ function renderProgress(problem=previewProblem()){
     else if(selected&&current.status==='ready'){
       const matching=previewKey(readIntent(),number('page'))===previewKey(current.intent,number('page'));
       text=matching?'Preview complete':'Preview uses earlier choices';percent=100;elapsed=current.elapsed_seconds;
-    }else{text=doc.original_format==='svg'?'Imported SVG':doc.original_format?'Original image':'Original PDF';percent=100;}
+    }else{text=sourceLabel();percent=100;}
   }
   progressView={text,percent,elapsed,running:!!running||!!updatingPlot,received:performance.now()};
   $('work-status').dataset.conversion=current?.id||'';
@@ -1217,7 +1287,7 @@ async function convertRecipe(){
 $('update-plot').onclick=safely(()=>{const job=preparedJob();if(job&&!$('update-plot').disabled)openStudio('hpgl',job.url);});
 $('convert').onsubmit=event=>{event.preventDefault();if(!$('convert-button').disabled)safely(()=>convertRecipe())();};
 $('upload').onsubmit=async event=>{
-  event.preventDefault();const button=event.submitter,replacement=uploadReplacement;button.disabled=true;notice('Saving original document…');
+  event.preventDefault();const button=$('upload-submit'),replacement=uploadReplacement;button.disabled=true;uploadError();notice('Saving original document…');
   try{
     const form=new FormData();form.append('document',$('pdf-file').files[0]);if(!replacement&&$('intent-file').files[0])form.append('intent',$('intent-file').files[0]);
     const result=await api('/api/v1/documents',{method:'POST',body:form});$('upload-dialog').close();
@@ -1226,7 +1296,7 @@ $('upload').onsubmit=async event=>{
       workspaceDocs.push(entry);activateEntry(entry);remember();
     }else await openDocument(result.id);
     await library();
-  }catch(e){notice(e.message);}finally{button.disabled=false;}
+  }catch(e){if($('upload-dialog').open){notice();uploadError(e.message);}else notice(e.message);}finally{button.disabled=false;}
 };
 
 function renderPageNavigation(){

@@ -422,7 +422,7 @@ fn worker(
             if status.success() {
                 return Ok(());
             }
-            if ["validate", "import-image", "import-svg"].contains(&command)
+            if ["validate", "inspect", "import-image", "import-svg"].contains(&command)
                 && let Ok(failure) = read(&output.join("failure.json"))
                 && failure["status"] == "invalid_request"
                 && let Some(message) = failure["error"].as_str().filter(|s| !s.is_empty())
@@ -1044,6 +1044,7 @@ async fn documents(
                     [
                         "id",
                         "name",
+                        "original_format",
                         "status",
                         "created_at",
                         "draft",
@@ -1255,10 +1256,25 @@ fn store_upload(
 }
 
 fn import_format(bytes: &[u8], name: &str) -> Option<&'static str> {
+    // Browsers and file pickers can disagree about the type of a download.
+    // Use its contents for both the retained original and the import worker.
     if bytes.starts_with(b"\xff\xd8\xff") {
         Some("jpg")
     } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else if matches!(
+        bytes.get(..4),
+        Some(b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+")
+    ) {
+        Some("tiff")
+    } else if matches!(bytes.get(..6), Some(b"GIF87a" | b"GIF89a")) {
+        Some("gif")
+    } else if bytes.starts_with(b"BM") {
+        Some("bmp")
+    } else if matches!(bytes.get(4..12), Some(b"ftypavif" | b"ftypavis")) {
+        Some("avif")
     } else if bytes.starts_with(b"%PDF-") {
         None
     } else if name.to_ascii_lowercase().ends_with(".svg")
@@ -1326,7 +1342,7 @@ async fn upload(
             _ => return Err(bad("Use multipart fields document and optional intent")),
         }
     }
-    let pdf = pdf.ok_or_else(|| bad("Missing PDF, SVG, JPEG or PNG document"))?;
+    let pdf = pdf.ok_or_else(|| bad("Choose a PDF, SVG or image to upload"))?;
     if pdf.is_empty() || pdf.len() > MAX_BYTES {
         return Err(bad("Document must be between 1 byte and 64 MiB"));
     }
@@ -1620,32 +1636,22 @@ async fn original(State(app): State<App>, Path(id): Path<String>) -> Result<Resp
     blocking(app, move |app| {
         let directory = id_path(&app.store.root, "documents", &id)?;
         let record = read(&directory.join("record.json"))?;
-        let (file, mime, disposition) = match record["original_format"].as_str() {
-            Some("svg") => (
-                "original.svg",
-                "image/svg+xml",
-                "attachment; filename=original.svg",
-            ),
-            Some("jpg") => (
-                "original.jpg",
-                "image/jpeg",
-                "attachment; filename=original.jpg",
-            ),
-            Some("png") => (
-                "original.png",
-                "image/png",
-                "attachment; filename=original.png",
-            ),
-            _ => (
-                "source.pdf",
-                "application/pdf",
-                "attachment; filename=source.pdf",
-            ),
+        let (file, mime) = match record["original_format"].as_str() {
+            Some("svg") => ("original.svg", "image/svg+xml"),
+            Some("jpg") => ("original.jpg", "image/jpeg"),
+            Some("png") => ("original.png", "image/png"),
+            Some("webp") => ("original.webp", "image/webp"),
+            Some("tiff") => ("original.tiff", "image/tiff"),
+            Some("gif") => ("original.gif", "image/gif"),
+            Some("bmp") => ("original.bmp", "image/bmp"),
+            Some("avif") => ("original.avif", "image/avif"),
+            _ => ("source.pdf", "application/pdf"),
         };
+        let disposition = format!("attachment; filename={file}");
         Ok((
             [
                 (header::CONTENT_TYPE, mime),
-                (header::CONTENT_DISPOSITION, disposition),
+                (header::CONTENT_DISPOSITION, disposition.as_str()),
             ],
             fs::read(directory.join(file))?,
         )

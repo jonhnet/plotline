@@ -963,6 +963,8 @@ $('add-hpgl').onclick=()=>{$('library').close();openUpload();};
 $("upload-open").onclick = openUpload;
 $("empty-upload").onclick = openUpload;
 $("upload-close").onclick = () => $("upload-dialog").close();
+// Leave the shared navigation notice and its Open here link accessible.
+$("add-artwork").onclick = () => $("upload-close").click();
 $("upload-form").onsubmit = async (event) => {
   event.preventDefault();
   const files = [...$("file-input").files];

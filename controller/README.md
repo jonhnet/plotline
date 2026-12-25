@@ -34,6 +34,11 @@ It has a full-width fixed preview with floating Fit page, Facing plotter,
 appearance, pen-up, Undo and Redo controls. Facing plotter is an inspection toggle;
 it never rotates the physical output or marks the recipe changed.
 
+**+** accepts `.hpgl` and `.plt` files. For other artwork, click **Add a PDF,
+SVG or image in PDF Studio ↗** in that dialog to go directly to the artwork
+picker. PDF Studio lets you preview the pen strokes before opening the plot
+in HPGL Studio.
+
 A bottom drawer starts on **Pens**; the **Plotter** button switches it to device
 feedback and paper controls. Both panes occupy the same compact space; click the
 selected drawer button again to close it for a larger preview. Pen tools sit beside
@@ -77,8 +82,11 @@ Recipe saves never generate HPGL or send device commands.
 ## PDF Studio
 
 Open **[PDF Studio](http://dev.iac.jonh.net:9191/pdf)**. **Open…** shows a searchable
-library of PDFs and saved recipes with page thumbnails; **+** adds a PDF and its
-optional v1 print-intent JSON. Each open document has a tab. **Save** saves its
+library of documents and saved recipes with page thumbnails. Drop a file onto
+the Studio or click **+** to add a PDF, SVG or [still image](../docs/pdf-raster.md).
+Check **Show all files in the picker** if the browser hides your file. For a
+PDF, expand **Attach print intent** to include optional v1 print-intent JSON.
+Each open document has a tab. **Save** saves its
 named conversion recipe (all page placements, inks, mappings and policies), while
 **Save As…** creates another recipe referencing the same retained PDF. Neither
 operation converts, prints, nor rewrites the original PDF. A tab's **\*** marks
@@ -321,7 +329,8 @@ node controller/scripts/pdf-svg-smoke.mjs
 node controller/scripts/navigation-smoke.mjs
 ```
 
-PDF Studio's upload accepts PDF, SVG, JPEG and PNG in the `document` multipart field.
+PDF Studio's upload accepts PDF, SVG, JPEG, PNG, WebP, TIFF, GIF, BMP and AVIF
+in the `document` multipart field. Raster input must be a single still image.
 For SVG/images, the durable receipt retains `upload_sha256` and `original_format`;
 `source_sha256` is assigned once inspection creates the normalized PDF.
 Idempotent retries compare the original upload bytes, including after conversion.

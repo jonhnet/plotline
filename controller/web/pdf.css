@@ -1,7 +1,7 @@
 a{color:#1d6d70}.quiet,.small{color:var(--muted)}.small{font-size:12px}
 #replace-source{margin-bottom:16px}
 .controls label,#upload-dialog label{display:block;font-size:12px;margin-bottom:12px}
-.controls input:not([type=checkbox]),.controls select,#upload-dialog input{display:block;width:100%;margin-top:4px}
+.controls input:not([type=checkbox]),.controls select,#upload-dialog input[type=file]{display:block;width:100%;margin-top:4px}
 .controls fieldset,.controls details{border:1px solid var(--line);border-radius:6px;padding:12px;background:#fbfcf7;margin:0 0 16px;min-width:0}
 .controls legend,.controls summary{font-weight:600}.controls details label:first-of-type{margin-top:10px}
 .controls .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.controls .pair label{min-width:0}
@@ -94,7 +94,16 @@ a{color:#1d6d70}.quiet,.small{color:var(--muted)}.small{font-size:12px}
  #inks:has(.ink-role-list) .ink-loaded{gap:3px}
  #inks:has(.ink-role-list) .ink-scroll-nav{margin-bottom:0}
 }
-#upload-dialog{width:420px}#upload-dialog label:first-of-type{margin-top:20px}
+#upload-dialog{width:460px}
+#upload-dialog .upload-file{margin:18px 0 14px;padding:16px;border:1px dashed #91a899;border-radius:7px;background:#f2f6ef}
+#upload-dialog label[for=pdf-file]{font-size:14px;font-weight:600;margin:0;cursor:pointer}
+#image-formats{margin:4px 0 12px;color:#50645a}
+#upload-dialog .all-files{display:flex;align-items:center;gap:6px;margin:10px 0 0;cursor:pointer}
+#show-all-files{margin:0;accent-color:var(--green)}
+#intent-upload summary{cursor:pointer;font-size:12px}
+#intent-upload label{margin-top:8px}
+#upload-error{color:#923d1e}
+@media(max-width:400px){.studio #upload-dialog{padding:15px}#upload-dialog .upload-file{padding:12px}#upload-dialog input[type=file]{font-size:12px;padding-inline:6px}}
 @media(max-width:640px){.studio #convert-button{font-size:11px;padding:7px}#empty{padding-top:90px}}
 
 #ink-summary{display:flex;align-items:center;gap:6px;min-height:18px;margin:12px 0}
